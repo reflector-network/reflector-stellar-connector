@@ -1,4 +1,5 @@
 /*eslint-disable no-undef */
+const {StrKey} = require('@stellar/stellar-sdk')
 const TxCache = require('../src/cache')
 
 //Mocks
@@ -10,6 +11,8 @@ jest.mock('../src/pool-snapshot', () => ({
     takePoolSnapshot: jest.fn()
 }))
 const {takePoolSnapshot} = require('../src/pool-snapshot')
+const SushiPoolProvider = require('../src/pools/sushi/sushi-pool-provider')
+const {buildSushiPoolInstance, FIXTURE_POOL, FIXTURE_TOKEN0} = require('./helpers/sushi-fixture')
 //mock console
 console.debug = jest.fn()
 console.info = jest.fn()
@@ -199,6 +202,215 @@ describe('TxCache', () => {
         expect(cache.tokensMeta.get('CBQSUF57OYX4RIMCZV62DKN6JFOTEKPHIZASMJYOUOCNHGNG2P3XQLSE')).toEqual({decimals: 8})
     }, 300000)
 
+    describe('token decimals retry', () => {
+        const TOKEN = 'CBQSUF57OYX4RIMCZV62DKN6JFOTEKPHIZASMJYOUOCNHGNG2P3XQLSE'
+        const ACCOUNT = 'GDVZHC625I6YJRA5VM4UQWH4FYOFBY3HNLC2TCP5GQEFBPU7ZWUGAH3U'
+        const T0 = Date.parse('2026-12-15T12:00:00Z')
+        const MIN = 60 * 1000
+
+        async function withClock(fn) {
+            jest.useFakeTimers({now: T0})
+            try {
+                await fn()
+            } finally {
+                jest.useRealTimers()
+            }
+        }
+
+        test('a failed call is asked again 60 s later, and not in the same minute', async () => {
+            await withClock(async () => {
+                const rpc = createMockRpcConnector()
+                rpc.simulateTransaction.mockRejectedValue(new Error('429'))
+                const cache = createCache(rpc)
+                await cache.updateTokenMeta([TOKEN], ACCOUNT)
+                expect(rpc.simulateTransaction).toHaveBeenCalledTimes(1)
+                expect(cache.tokensMeta.get(TOKEN)).toMatchObject({failedAt: T0, failures: 1, droppedPools: 0})
+                jest.setSystemTime(T0 + 30 * 1000)
+                await cache.updateTokenMeta([TOKEN], ACCOUNT)
+                expect(rpc.simulateTransaction).toHaveBeenCalledTimes(1)
+                jest.setSystemTime(T0 + MIN)
+                await cache.updateTokenMeta([TOKEN], ACCOUNT)
+                expect(rpc.simulateTransaction).toHaveBeenCalledTimes(2)
+                expect(cache.tokensMeta.get(TOKEN).failures).toBe(2)
+            })
+        })
+
+        test('after five failures in a row the token is asked once an hour', async () => {
+            await withClock(async () => {
+                const rpc = createMockRpcConnector()
+                rpc.simulateTransaction.mockRejectedValue(new Error('429'))
+                const cache = createCache(rpc)
+                for (let i = 0; i < 5; i++) {
+                    jest.setSystemTime(T0 + i * MIN)
+                    await cache.updateTokenMeta([TOKEN], ACCOUNT)
+                }
+                expect(rpc.simulateTransaction).toHaveBeenCalledTimes(5)
+                expect(cache.tokensMeta.get(TOKEN).failures).toBe(5)
+                jest.setSystemTime(T0 + 6 * MIN)
+                await cache.updateTokenMeta([TOKEN], ACCOUNT)
+                expect(rpc.simulateTransaction).toHaveBeenCalledTimes(5)
+                jest.setSystemTime(T0 + 4 * MIN + 61 * MIN)
+                await cache.updateTokenMeta([TOKEN], ACCOUNT)
+                expect(rpc.simulateTransaction).toHaveBeenCalledTimes(6)
+            })
+        })
+
+        test('a success after two failures replaces the marker and is not asked again', async () => {
+            await withClock(async () => {
+                const rpc = createMockRpcConnector()
+                rpc.simulateTransaction
+                    .mockRejectedValueOnce(new Error('429'))
+                    .mockRejectedValueOnce(new Error('429'))
+                    .mockResolvedValue([8])
+                const cache = createCache(rpc)
+                for (let i = 0; i < 3; i++) {
+                    jest.setSystemTime(T0 + i * MIN)
+                    await cache.updateTokenMeta([TOKEN], ACCOUNT)
+                }
+                expect(cache.tokensMeta.get(TOKEN)).toEqual({decimals: 8})
+                jest.setSystemTime(T0 + 10 * MIN)
+                await cache.updateTokenMeta([TOKEN], ACCOUNT)
+                expect(rpc.simulateTransaction).toHaveBeenCalledTimes(3)
+            })
+        })
+
+        test('at most two simulations are in flight, and every token is asked in the call', async () => {
+            const tokens = [
+                TOKEN,
+                'CBSJZEIO5C7KC2SF3MKSNXXJSW5G3VTNBX4ATMKUI3B2MR4JKM4R26YF',
+                'CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75',
+                'CAKWXQDEVVUF2ABUEM3M2G7QJGJNDZNNVXJZYG4Z4QP6K54QTWV4DW2S',
+                'CD3KRKGDRVWPXVB3VXLUMQKMX6XZ6Q2H334IVZD4XXNAMKSRVQL5GLYF'
+            ]
+            const rpc = createMockRpcConnector()
+            let inFlight = 0
+            let maxInFlight = 0
+            rpc.simulateTransaction.mockImplementation(async () => {
+                inFlight++
+                maxInFlight = Math.max(maxInFlight, inFlight)
+                await new Promise(resolve => setTimeout(resolve, 5))
+                inFlight--
+                return [7]
+            })
+            const cache = createCache(rpc)
+            await cache.updateTokenMeta(tokens, ACCOUNT)
+            expect(rpc.simulateTransaction).toHaveBeenCalledTimes(5)
+            expect(maxInFlight).toBe(2)
+            for (const t of tokens)
+                expect(cache.tokensMeta.get(t)).toEqual({decimals: 7})
+        })
+
+        test('a token listed twice is asked once', async () => {
+            const rpc = createMockRpcConnector()
+            const cache = createCache(rpc)
+            await cache.updateTokenMeta([TOKEN, TOKEN], ACCOUNT)
+            expect(rpc.simulateTransaction).toHaveBeenCalledTimes(1)
+        })
+
+        //a failed ask ends about a second after its fetch started (3 RPC tries with pauses)
+        function failSlowly(rpc) {
+            rpc.simulateTransaction.mockImplementation(() => {
+                jest.setSystemTime(Date.now() + 1000)
+                return Promise.reject(new Error('429'))
+            })
+        }
+
+        test('a failed token is asked at every fetch a minute apart, though each ask ends after its fetch started', async () => {
+            await withClock(async () => {
+                const rpc = createMockRpcConnector()
+                failSlowly(rpc)
+                const cache = createCache(rpc)
+                const fetchAt = i => T0 + 20 * 1000 + i * MIN
+                for (let i = 0; i < 5; i++) {
+                    jest.setSystemTime(fetchAt(i))
+                    await cache.updateTokenMeta([TOKEN], ACCOUNT)
+                    expect(rpc.simulateTransaction).toHaveBeenCalledTimes(i + 1)
+                }
+                expect(cache.tokensMeta.get(TOKEN).failures).toBe(5)
+                //the fifth failure is in minute 4: no ask in the fetches up to minute 63
+                for (let i = 5; i < 64; i++) {
+                    jest.setSystemTime(fetchAt(i))
+                    await cache.updateTokenMeta([TOKEN], ACCOUNT)
+                }
+                expect(rpc.simulateTransaction).toHaveBeenCalledTimes(5)
+                jest.setSystemTime(fetchAt(64))
+                await cache.updateTokenMeta([TOKEN], ACCOUNT)
+                expect(rpc.simulateTransaction).toHaveBeenCalledTimes(6)
+            })
+        })
+
+        test('a hand-made marker without failures is asked in the next minute', async () => {
+            await withClock(async () => {
+                const rpc = createMockRpcConnector()
+                const cache = createCache(rpc)
+                cache.tokensMeta.set(TOKEN, {failedAt: T0 + 59 * 1000})
+                jest.setSystemTime(T0 + 59 * 1000)
+                await cache.updateTokenMeta([TOKEN], ACCOUNT)
+                expect(rpc.simulateTransaction).not.toHaveBeenCalled()
+                jest.setSystemTime(T0 + MIN)
+                await cache.updateTokenMeta([TOKEN], ACCOUNT)
+                expect(rpc.simulateTransaction).toHaveBeenCalledTimes(1)
+                expect(cache.tokensMeta.get(TOKEN)).toEqual({decimals: 8})
+            })
+        })
+
+        test('overlapping calls ask a failing token once', async () => {
+            await withClock(async () => {
+                jest.setSystemTime(T0 + 20 * 1000)
+                const rpc = createMockRpcConnector()
+                failSlowly(rpc)
+                const cache = createCache(rpc)
+                await Promise.all([1, 2, 3].map(() => cache.updateTokenMeta([TOKEN], ACCOUNT)))
+                expect(rpc.simulateTransaction).toHaveBeenCalledTimes(1)
+                expect(cache.tokensMeta.get(TOKEN).failures).toBe(1)
+            })
+        })
+
+        test('two overlapping calls with five tokens each keep at most two simulations in flight', async () => {
+            const tokens = Array.from({length: 10}, (_, i) => StrKey.encodeContract(Buffer.alloc(32, i + 1)))
+            const rpc = createMockRpcConnector()
+            let inFlight = 0
+            let maxInFlight = 0
+            rpc.simulateTransaction.mockImplementation(async () => {
+                inFlight++
+                maxInFlight = Math.max(maxInFlight, inFlight)
+                await new Promise(resolve => setTimeout(resolve, 5))
+                inFlight--
+                return [7]
+            })
+            const cache = createCache(rpc)
+            await Promise.all([
+                cache.updateTokenMeta(tokens.slice(0, 5), ACCOUNT),
+                cache.updateTokenMeta(tokens.slice(5), ACCOUNT)
+            ])
+            expect(rpc.simulateTransaction).toHaveBeenCalledTimes(10)
+            expect(maxInFlight).toBe(2)
+            for (const t of tokens)
+                expect(cache.tokensMeta.get(t)).toEqual({decimals: 7})
+        })
+
+        test('a call that waited sees the decimals the call before it loaded', async () => {
+            const rpc = createMockRpcConnector()
+            const cache = createCache(rpc)
+            await Promise.all([
+                cache.updateTokenMeta([TOKEN], ACCOUNT),
+                cache.updateTokenMeta([TOKEN], ACCOUNT)
+            ])
+            expect(rpc.simulateTransaction).toHaveBeenCalledTimes(1)
+            expect(cache.tokensMeta.get(TOKEN)).toEqual({decimals: 8})
+        })
+
+        test('a call that fails does not block the calls after it', async () => {
+            const rpc = createMockRpcConnector()
+            const cache = createCache(rpc)
+            const failed = cache.updateTokenMeta(null, ACCOUNT)
+            const next = cache.updateTokenMeta([TOKEN], ACCOUNT)
+            await expect(failed).rejects.toThrow(TypeError)
+            await next
+            expect(cache.tokensMeta.get(TOKEN)).toEqual({decimals: 8})
+        })
+    })
+
     test('partial range failure preserves successfully-fetched lower-range data', async () => {
         const rpc = createMockRpcConnector()
 
@@ -336,6 +548,28 @@ describe('TxCache pool snapshots', () => {
             worker.mockRestore()
             jest.useRealTimers()
         }
+    })
+
+    test('a token whose decimals are unknown is named in a warning while its pools are left out', async () => {
+        const c = stoppedCache()
+        const provider = new SushiPoolProvider()
+        const stage = () => c.pendingPoolData.set(T, {
+            slot: T, boundary: T, servedLedger: 1,
+            poolData: new Map([[FIXTURE_POOL, {xdr: buildSushiPoolInstance(), lastModifiedLedgerSeq: 1}]]),
+            poolContracts: new Map([[FIXTURE_POOL, provider]]), validPairs: new Set()
+        })
+        c.tokensMeta.set(FIXTURE_TOKEN0, {failedAt: Date.now(), failures: 2, droppedPools: 0})
+        stage()
+        c.__processPoolData()
+        expect(console.warn).toHaveBeenCalledWith(expect.objectContaining({
+            msg: 'Pools left out: token decimals unknown', token: FIXTURE_TOKEN0, pools: 1, failures: 2
+        }))
+        expect(c.tokensMeta.get(FIXTURE_TOKEN0).droppedPools).toBe(0)
+        console.warn.mockClear()
+        c.tokensMeta.set(FIXTURE_TOKEN0, {decimals: 6})
+        stage()
+        c.__processPoolData()
+        expect(console.warn).not.toHaveBeenCalledWith(expect.objectContaining({msg: 'Pools left out: token decimals unknown'}))
     })
 
     test('the worker stages the snapshot for the period its boundary closes', async () => {

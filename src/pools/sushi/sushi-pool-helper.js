@@ -60,6 +60,9 @@ function extractSushiPoolData(contractData, tokenMeta) {
         const meta = tokenMeta.get(t)
         return meta ? meta.decimals : DEFAULT_DECIMALS
     })
+    const marker = tokens.map(t => tokenMeta.get(t)).find(meta => meta && !Number.isInteger(meta.decimals))
+    if (marker)
+        marker.droppedPools = (marker.droppedPools || 0) + 1 //the failed-decimals marker, counted once per pool for the warning of the fetch
     if (digits.some(d => isNaN(d)))
         return null //unable to determine decimals
     const reserves = [

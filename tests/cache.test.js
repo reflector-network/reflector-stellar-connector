@@ -608,6 +608,46 @@ describe('TxCache pool snapshots', () => {
         expect(console.warn).toHaveBeenCalledWith(expect.objectContaining({msg: 'No pool snapshot for period', reason: 'ledger gap', boundary: T}))
     })
 
+    test('the worker hands takePoolSnapshot the kept ticks of the cache, the same map on every tick, and the band settings', async () => {
+        takePoolSnapshot.mockResolvedValue({servedLedger: 101, instances: new Map()})
+        const c = stoppedCache()
+        c.poolContracts = new Map([['pool1', createMockPoolProvider()]])
+        await c.__worker(T * 1000)
+        //the first tick scheduled the next one: stop it, the second tick is driven here
+        clearTimeout(c.__workerTimeout)
+        await c.__worker((T + 60) * 1000)
+        const [first, second] = takePoolSnapshot.mock.calls.map(call => call[0])
+        expect(first.keptTicks).toBeInstanceOf(Map)
+        expect(second.keptTicks).toBe(first.keptTicks)
+        expect(first.keptTicks).toBe(c.__keptTicks)
+        expect(first.bandSettings).toEqual({spacings: 5, margin: 3})
+        takePoolSnapshot.mockReset()
+    })
+
+    test('updateCache sets the band settings that the next tick reads', async () => {
+        const c = stoppedCache()
+        c.rpcConnector.generateLedgerRanges = jest.fn().mockResolvedValue([])
+        await c.updateCache(60, 1, new Map(), new Set(), '', {spacings: 2, margin: 1})
+        expect(c.bandSettings).toEqual({spacings: 2, margin: 1})
+        await c.updateCache(60, 1, new Map(), new Set(), '')
+        expect(c.bandSettings).toEqual({spacings: 5, margin: 3})
+    })
+
+    test('a staged band reaches the provider as its seventh argument; a concentrated pool the provider returns null for is left out beside a classic one', () => {
+        const c = stoppedCache()
+        const classic = createMockPoolProvider()
+        const concentrated = {processPoolInstance: jest.fn().mockReturnValue(null)}
+        const band = {keys: ['k'], keptTick: 5, spacings: 5, entries: new Map(), servedLedger: 101}
+        c.pendingPoolData.set(T - 60, {slot: T - 60, boundary: T, servedLedger: 101,
+            poolData: new Map([['classic', {xdr: 'x', lastModifiedLedgerSeq: 3}], ['conc', {xdr: 'y', lastModifiedLedgerSeq: 3, band}]]),
+            poolContracts: new Map([['classic', classic], ['conc', concentrated]]), validPairs: new Set()})
+        c.__processPoolData()
+        expect(concentrated.processPoolInstance).toHaveBeenCalledWith('y', 'conc', 'testnet', c.tokensMeta, 3, T, band)
+        const pools = c.timestampData.get(T - 60).poolData
+        expect(pools.has('classic')).toBe(true)
+        expect(pools.has('conc')).toBe(false)
+    })
+
     test('the worker takes no snapshot before the pool contracts are known', async () => {
         const c = stoppedCache()
         await c.__worker(T * 1000)
@@ -629,8 +669,8 @@ describe('TxCache pool snapshots', () => {
         expect(c.timestampData.get(T - 120).poolData.get('pool1')).toEqual({reserves: [100n, 200n], tokens: ['A', 'B']})
         expect(c.timestampData.get(T - 60).poolData.get('pool1')).toEqual({reserves: [100n, 200n], tokens: ['A', 'B']})
         expect(c.timestampData.get(T - 60).validPairs).toEqual(new Set(['B|A']))
-        expect(provider.processPoolInstance).toHaveBeenNthCalledWith(1, 'x1', 'pool1', 'testnet', c.tokensMeta, 3, T - 60)
-        expect(provider.processPoolInstance).toHaveBeenNthCalledWith(2, 'x2', 'pool1', 'testnet', c.tokensMeta, 3, T)
+        expect(provider.processPoolInstance).toHaveBeenNthCalledWith(1, 'x1', 'pool1', 'testnet', c.tokensMeta, 3, T - 60, undefined)
+        expect(provider.processPoolInstance).toHaveBeenNthCalledWith(2, 'x2', 'pool1', 'testnet', c.tokensMeta, 3, T, undefined)
         expect(c.pendingPoolData.size).toBe(0)
     })
 

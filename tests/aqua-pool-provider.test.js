@@ -16,6 +16,11 @@ const {extractAquaPoolData, calculatePrice} = require('../src/pools/aqua/aqua-po
 const {calculatePoolVolumes, calculateConcentratedPrice} = require('../src/pools/utils')
 const {encodeAssetContractId} = require('../src/utils')
 const {AQUA_API_URL} = require('../src/pools/aqua/aqua-api')
+const {DEFAULT_BAND_SETTINGS} = require('../src/pools/concentrated/band')
+const {getSqrtRatioAtTick} = require('../src/pools/concentrated/tick-math')
+const {getBandKeys, bandReserves} = require('../src/pools/concentrated/pool-storage')
+const {buildAquaConcentratedInstance, AQUA_FIXTURE_POOL} = require('./helpers/aqua-concentrated-fixture')
+const {FIXTURE_TOKEN0, FIXTURE_TOKEN1} = require('./helpers/sushi-fixture')
 
 const BACKUP_URL = 'https://backup.aqua.network/p/?count=500'
 
@@ -32,6 +37,7 @@ const DECLARED = new Map([['net', new Map([['POOL_B', ['TOKEN_C', 'TOKEN_D']], [
 console.warn = jest.fn()
 console.error = jest.fn()
 console.debug = jest.fn()
+console.info = jest.fn()
 console.log = jest.fn()
 
 describe('AquaPoolProvider on-disk cache', () => {
@@ -207,6 +213,16 @@ describe('AquaPoolProvider on-disk cache', () => {
             expect(result.tokens).toEqual(['TOKEN_C', 'TOKEN_D'])
         })
 
+        it('gives the same stable result with a band argument', () => {
+            provider.__declaredTokens = DECLARED
+            const reserves = [3083627186900000000n, 4000679061030000000n]
+            const run = (...args) => {
+                extractAquaPoolData.mockReturnValueOnce({reserves: [...reserves], tokens: ['TOKEN_C', 'TOKEN_D'], stableData})
+                return provider.processPoolInstance('XDR', 'POOL_B', 'net', new Map(), 123, periodTimestamp, ...args)
+            }
+            expect(run({keys: [], keptTick: 4, entries: new Map(), servedLedger: 1, spacings: 5})).toEqual(run())
+        })
+
         it('skips stable pools too shallow to price', () => {
             provider.__declaredTokens = DECLARED
             extractAquaPoolData.mockReturnValueOnce({reserves: [1n, 1n], tokens: ['TOKEN_C', 'TOKEN_D'], stableData})
@@ -217,25 +233,55 @@ describe('AquaPoolProvider on-disk cache', () => {
 
     describe('processPoolInstance for concentrated pools', () => {
         const periodTimestamp = Math.floor(Date.now() / 1000)
+        const tick = 4
+        const sqrtPriceX96 = getSqrtRatioAtTick(tick) + 999n
+        const pair = [FIXTURE_TOKEN0, FIXTURE_TOKEN1].sort()
+        const declared = new Map([['net', new Map([[AQUA_FIXTURE_POOL, pair]])]])
+        const keys = getBandKeys(AQUA_FIXTURE_POOL, 'aqua', tick, 20, DEFAULT_BAND_SETTINGS)
+        const band = {keys, keptTick: tick, entries: new Map(), servedLedger: 9, spacings: 5}
+        const build = (overrides = {}) =>
+            buildAquaConcentratedInstance({tick, sqrtPriceX96, liquidity: 94196680n, tickSpacing: 20, ...overrides})
 
-        it('replaces concentrated pool reserves with min-corrected volumes', () => {
-            provider.__declaredTokens = DECLARED
-            const reserves = [3398582110570000000n, 3710021060590000000n]
-            const concentratedData = {sqrtPriceX96: 79246271960821347022979480869n, digits: [7, 7]}
-            extractAquaPoolData.mockReturnValueOnce({reserves: [...reserves], tokens: ['TOKEN_C', 'TOKEN_D'], concentratedData})
-            const result = provider.processPoolInstance('XDR', 'POOL_C', 'net', new Map(), 123, periodTimestamp)
-            expect(result.reserves).toEqual(calculatePoolVolumes(reserves, calculateConcentratedPrice(concentratedData)))
-            //price > 1, so the token0 side is the scarcer one - kept as-is
-            expect(result.reserves[0]).toBe(reserves[0])
-            expect(result.tokens).toEqual(['TOKEN_C', 'TOKEN_D'])
+        beforeEach(() => {
+            provider.__declaredTokens = declared
+        })
+
+        it('counts the band amounts, not the whole balances', () => {
+            const small = build()
+            const big = build({reserve0: 3398582110570n, reserve1: 3710021060590n}) //ten times
+            const price = calculateConcentratedPrice({sqrtPriceX96, digits: [7, 7]})
+            const inBand = bandReserves(AQUA_FIXTURE_POOL, small, band, [7, 7])
+            const result = provider.processPoolInstance(big, AQUA_FIXTURE_POOL, 'net', new Map(), 123, periodTimestamp, band)
+            expect(result.reserves).toEqual(calculatePoolVolumes(inBand.reserves, price))
+            expect(result.reserves).not.toEqual(calculatePoolVolumes([3398582110570n * 10n ** 7n, 3710021060590n * 10n ** 7n], price))
+            expect(result.tokens).toEqual([FIXTURE_TOKEN0, FIXTURE_TOKEN1])
+            expect(console.debug).toHaveBeenCalledWith(expect.objectContaining({
+                msg: 'Pool data processed', tick, spacing: 20, bandTicks: [inBand.lowerTick, inBand.upperTick]
+            }))
+        })
+
+        it('leaves out a concentrated pool without a band, and writes the info line', () => {
+            expect(provider.processPoolInstance(build(), AQUA_FIXTURE_POOL, 'net', new Map(), 123, periodTimestamp)).toBeNull()
+            expect(console.info).toHaveBeenCalledWith(expect.objectContaining({
+                msg: 'Concentrated pool left out of the read: band not covered', poolId: AQUA_FIXTURE_POOL
+            }))
         })
 
         it('skips concentrated pools with uninitialized price', () => {
-            provider.__declaredTokens = DECLARED
-            const concentratedData = {sqrtPriceX96: 0n, digits: [7, 7]}
-            extractAquaPoolData.mockReturnValueOnce({reserves: [1000000000000000000n, 1000000000000000000n], tokens: ['TOKEN_C', 'TOKEN_D'], concentratedData})
-            expect(provider.processPoolInstance('XDR', 'POOL_C', 'net', new Map(), 123, periodTimestamp)).toBeNull()
+            const instance = build({sqrtPriceX96: 0n})
+            expect(provider.processPoolInstance(instance, AQUA_FIXTURE_POOL, 'net', new Map(), 123, periodTimestamp, band)).toBeNull()
             expect(console.error).not.toHaveBeenCalled()
+        })
+
+        it('does not change constant-product pools, with and without a band', () => {
+            const reserves = [1000000000n, 2000000000n]
+            provider.__declaredTokens = new Map([['net', new Map([['POOL_C', ['TOKEN_C', 'TOKEN_D']]])]])
+            const run = (...args) => {
+                extractAquaPoolData.mockReturnValueOnce({reserves: [...reserves], tokens: ['TOKEN_C', 'TOKEN_D']})
+                return provider.processPoolInstance('XDR', 'POOL_C', 'net', new Map(), 123, periodTimestamp, ...args)
+            }
+            expect(run().reserves).toEqual(reserves)
+            expect(run(band).reserves).toEqual(reserves)
         })
     })
 

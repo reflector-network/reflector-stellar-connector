@@ -1,3 +1,6 @@
+const {readConcentratedState, getBandKeys} = require('./pools/concentrated/pool-storage')
+const {DEFAULT_BAND_SETTINGS} = require('./pools/concentrated/band')
+
 /**
  * @typedef {import('./rpc-connector')} RpcConnector
  */
@@ -44,14 +47,67 @@ async function readLedgerInfo(rpcConnector) {
 /**
  * @param {RpcConnector} rpcConnector - RPC connector
  * @param {string[]} contracts - pools to read
- * @return {Promise<{instances: Map, servedLedger: number}|null>} the read, null when it failed or was discarded
+ * @param {Map<string, object>} bandKeys - tick entry keys to read with the concentrated pools' instances
+ * @param {number} spacings - band width, for the pools read without band keys
+ * @return {Promise<{instances: Map, servedLedger: number, droppedPools: number}|null>} the read, null when it failed or was discarded
  */
-async function readPools(rpcConnector, contracts) {
+async function readPools(rpcConnector, contracts, bandKeys, spacings) {
     try {
-        return await rpcConnector.loadPoolSnapshot(contracts)
+        return await rpcConnector.loadPoolSnapshot(contracts, bandKeys, spacings)
     } catch (err) {
         console.warn({msg: 'Unable to load pool entries', network: rpcConnector.network, err})
         return null
+    }
+}
+
+/**
+ * The tick entries to read with each concentrated pool: the keys around the tick the pool's last read had
+ * @param {string[]} contracts - pools to read
+ * @param {Map<string, {layout: string, tick: number, spacing: number}>} keptTicks - kept ticks by pool; entries of pools not in `contracts` are deleted
+ * @param {{spacings: number, margin: number}} bandSettings - band settings
+ * @return {Map<string, {keys: string[], keptTick: number, spacings: number}>}
+ */
+function buildBandKeys(contracts, keptTicks, bandSettings) {
+    const wanted = new Set(contracts)
+    for (const contract of [...keptTicks.keys()]) {
+        if (!wanted.has(contract))
+            keptTicks.delete(contract)
+    }
+    const bandKeys = new Map()
+    for (const [contract, kept] of [...keptTicks]) {
+        try {
+            bandKeys.set(contract, {
+                keys: getBandKeys(contract, kept.layout, kept.tick, kept.spacing, bandSettings),
+                keptTick: kept.tick,
+                spacings: bandSettings.spacings
+            })
+        } catch (err) {
+            //one pool whose keys cannot be built is read without band keys; the others go on
+            keptTicks.delete(contract)
+            console.debug({msg: 'Band keys not buildable', poolId: contract, err})
+        }
+    }
+    return bandKeys
+}
+
+/**
+ * Keep the tick of every concentrated pool a read returned, for the band keys of the next read
+ * @param {Map<string, {xdr: string}>} instances - the read's instances
+ * @param {Map<string, {layout: string, tick: number, spacing: number}>} keptTicks - kept ticks by pool
+ */
+function keepTicks(instances, keptTicks) {
+    for (const [contract, instance] of instances) {
+        let state = null
+        try {
+            state = readConcentratedState(instance.xdr)
+        } catch (err) {
+            //one pool that cannot be read keeps no tick; the others go on
+            console.debug({msg: 'Pool state not readable', poolId: contract, err})
+        }
+        if (state)
+            keptTicks.set(contract, {layout: state.layout, tick: state.tick, spacing: state.spacing})
+        else
+            keptTicks.delete(contract)
     }
 }
 
@@ -70,9 +126,14 @@ async function readPools(rpcConnector, contracts) {
  * @param {function(): boolean} [options.isCancelled] - stops the tick when it returns true
  * @param {function(): number} [options.now] - clock, ms
  * @param {function(number): Promise<void>} [options.wait] - waits between polls
+ * @param {Map<string, {layout: string, tick: number, spacing: number}>} [options.keptTicks] - tick of each concentrated pool at its last read, by pool; the band keys of the next read are built from it, and it is updated by every read
+ * @param {{spacings: number, margin: number}} [options.bandSettings] - width of the band to read
  * @return {Promise<object>} snapshot or failure
  */
-async function takePoolSnapshot({rpcConnector, contracts, boundary, deadline, isCancelled = () => false, now = Date.now, wait = sleep}) {
+async function takePoolSnapshot({
+    rpcConnector, contracts, boundary, deadline, isCancelled = () => false, now = Date.now, wait = sleep,
+    keptTicks = new Map(), bandSettings = DEFAULT_BAND_SETTINGS
+}) {
     //the highest ledger seen closing before the boundary, and the first seen closing at or after it
     let highestInPeriod = 0
     let firstPastBoundary = 0
@@ -92,10 +153,21 @@ async function takePoolSnapshot({rpcConnector, contracts, boundary, deadline, is
             if (info.ledger > highestInPeriod)
                 highestInPeriod = info.ledger
             if (contracts.length > 0 && info.ledger > lastReadLedger) {
-                const read = await readPools(rpcConnector, contracts)
+                const bandKeys = buildBandKeys(contracts, keptTicks, bandSettings)
+                const read = await readPools(rpcConnector, contracts, bandKeys, bandSettings.spacings)
                 if (read) {
-                    reads.set(read.servedLedger, read.instances)
-                    if (read.servedLedger > lastReadLedger)
+                    keepTicks(read.instances, keptTicks)
+                    //a read can be partial (requests at another ledger are dropped): reads of one ledger are merged.
+                    //Pools only in the held read stay; a pool in both takes the later read, whose keys were built
+                    //from the fresher kept tick (both are from the same ledger, each pool whole from one request)
+                    const held = reads.get(read.servedLedger)
+                    if (held) {
+                        for (const [contract, instance] of read.instances)
+                            held.set(contract, instance)
+                    } else
+                        reads.set(read.servedLedger, new Map(read.instances))
+                    //a read that dropped pools leaves its ledger to be read again; the deadline ends the polling
+                    if (!read.droppedPools && read.servedLedger > lastReadLedger)
                         lastReadLedger = read.servedLedger
                 }
             }

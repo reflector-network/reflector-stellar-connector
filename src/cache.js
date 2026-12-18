@@ -10,6 +10,7 @@ const MAX_DECIMALS_REQUESTS = 2
 
 const {normalizeTimestamp, encodeAssetContractId, DEFAULT_DECIMALS, poolPairKey} = require('./utils')
 const {takePoolSnapshot} = require('./pool-snapshot')
+const {DEFAULT_BAND_SETTINGS} = require('./pools/concentrated/band')
 
 //a tick starts this long before its boundary, so it already holds a read of the period's last ledger when the next
 //ledger closes
@@ -83,7 +84,9 @@ class TxCache {
                 contracts: [...poolContracts.keys()],
                 boundary,
                 deadline: targetTimestamp + snapshotDeadline,
-                isCancelled: () => this.__disposed
+                isCancelled: () => this.__disposed,
+                keptTicks: this.__keptTicks,
+                bandSettings: this.bandSettings
             })
             if (this.__disposed)
                 return
@@ -143,6 +146,17 @@ class TxCache {
      * @private
      */
     poolContracts = null
+    /**
+     * The tick, layout and spacing of each concentrated pool at its last read, by pool: the band keys of the next read are built from it
+     * @type {Map<string, {layout: string, tick: number, spacing: number}>}
+     * @private
+     */
+    __keptTicks = new Map()
+    /**
+     * Width of the band of the concentrated pools, set by updateCache and read by the next tick
+     * @type {{spacings: number, margin: number}}
+     */
+    bandSettings = DEFAULT_BAND_SETTINGS
     /**
      * Keys of the (base, asset) pairs whose pools discovery tried for poolContracts (poolPairKey); null until the
      * first updateCache
@@ -378,9 +392,11 @@ class TxCache {
      * @param {Map<string, PoolProviderBase>} poolContracts - List of pool contracts to fetch with their providers
      * @param {Set<string>} [validPairs] - pairs whose pools discovery tried (poolPairKey); none when omitted
      * @param {string} [discoveryKey] - the base asset the discovery was made for
+     * @param {{spacings: number, margin: number}} [bandSettings] - width of the band of the concentrated pools
      * @return {Promise<void>}
      */
-    async updateCache(period, limit, poolContracts, validPairs = new Set(), discoveryKey = '') {
+    async updateCache(period, limit, poolContracts, validPairs = new Set(), discoveryKey = '', bandSettings = DEFAULT_BAND_SETTINGS) {
+        this.bandSettings = bandSettings
         //update tracked contracts, and the pairs their discovery tried. Each base asset's call replaces its own
         //discovery and the tick reads the union, so calls for different base assets on one source cannot take turns
         //erasing each other's pools and pairs
@@ -470,7 +486,7 @@ class TxCache {
                     continue //not in the pool set the snapshot was read with - skip
                 //the state is taken at the boundary, so a stableswap amplification ramp is evaluated there
                 const {reserves, tokens} = provider.processPoolInstance(instanceData.xdr, contractId, this.network,
-                    this.tokensMeta, instanceData.lastModifiedLedgerSeq, boundary) || {}
+                    this.tokensMeta, instanceData.lastModifiedLedgerSeq, boundary, instanceData.band) || {}
                 if (!reserves || !tokens)
                     continue //invalid or unsupported pool - skip
                 slotPools.set(contractId, {reserves, tokens})

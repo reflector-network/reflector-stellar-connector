@@ -4,6 +4,7 @@ const {encodeAssetContractId} = require('../../utils')
 const {calculateConcentratedPrice, calculatePoolVolumes} = require('../utils')
 const PoolProviderBase = require('../pool-provider-base')
 const PoolType = require('../pool-type')
+const {bandReserves} = require('../concentrated/pool-storage')
 const {buildGetPoolLedgerKey, parseGetPoolEntry, extractSushiPoolData, SUSHI_FACTORY} = require('./sushi-pool-helper')
 
 /**
@@ -120,9 +121,11 @@ class SushiPoolProvider extends PoolProviderBase {
      * @param {string} network - network passphrase
      * @param {Map<string, {decimals: number}>} tokenMeta - Metadata for tokens to aggregate pools data for
      * @param {number} lastModifiedLedger - pool's last-modified ledger seq
-     * @return {{reserves: BigInt[], tokens: string[]}|null} - pool volumes and tokens or null if the pool is invalid
+     * @param {number} [periodTimestamp] - period the snapshot is priced for, in seconds; unused by this provider
+     * @param {object} [band] - {keys, keptTick, entries, servedLedger, spacings}: the band read of the same ledger, if any
+     * @return {{reserves: BigInt[], tokens: string[]}|null} - pool volumes and tokens or null if the pool is invalid or its band is not usable
      */
-    processPoolInstance(poolInstance, contractId, network, tokenMeta, lastModifiedLedger) {
+    processPoolInstance(poolInstance, contractId, network, tokenMeta, lastModifiedLedger, periodTimestamp, band) {
         try {
             const poolData = extractSushiPoolData(poolInstance, tokenMeta)
             if (!poolData || poolData.reserves.some(r => r <= 0n)) {
@@ -135,7 +138,11 @@ class SushiPoolProvider extends PoolProviderBase {
                 console.debug({msg: 'Skipping pool with no computable price', poolId: contractId, rawReserves, lastModifiedLedger})
                 return null
             }
-            poolData.reserves = calculatePoolVolumes(poolData.reserves, price)
+            //the pool offers the tokens of its band, not its whole balances
+            const inBand = bandReserves(contractId, poolInstance, band, poolData.concentratedData.digits)
+            if (!inBand)
+                return null
+            poolData.reserves = calculatePoolVolumes(inBand.reserves, price)
             //single consolidated entry with everything needed to reconstruct how the pool volumes were formed
             console.debug({
                 msg: 'Pool data processed',
@@ -145,6 +152,11 @@ class SushiPoolProvider extends PoolProviderBase {
                 price: price.toString(),
                 sqrtPriceX96: poolData.concentratedData.sqrtPriceX96.toString(),
                 digits: poolData.concentratedData.digits,
+                tick: inBand.tick,
+                spacing: inBand.spacing,
+                activeLiquidity: inBand.activeLiquidity.toString(),
+                bandTicks: [inBand.lowerTick, inBand.upperTick],
+                bandAmounts: inBand.amounts.map(String),
                 volumes: [poolData.reserves[0].toString(), poolData.reserves[1].toString()],
                 lastModifiedLedger
             })

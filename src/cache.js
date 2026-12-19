@@ -85,7 +85,7 @@ class TxCache {
                 boundary,
                 deadline: targetTimestamp + snapshotDeadline,
                 isCancelled: () => this.__disposed,
-                keptTicks: this.__keptTicks,
+                plainPools: this.__plainPools,
                 bandSettings: this.bandSettings
             })
             if (this.__disposed)
@@ -147,11 +147,11 @@ class TxCache {
      */
     poolContracts = null
     /**
-     * The tick, layout and spacing of each concentrated pool at its last read, by pool: the band keys of the next read are built from it
-     * @type {Map<string, {layout: string, tick: number, spacing: number}>}
+     * Pools known not to be concentrated; a snapshot does not ask for their tick
+     * @type {Set<string>}
      * @private
      */
-    __keptTicks = new Map()
+    __plainPools = new Set()
     /**
      * Width of the band of the concentrated pools, set by updateCache and read by the next tick
      * @type {{spacings: number, margin: number}}

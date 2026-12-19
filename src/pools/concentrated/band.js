@@ -3,11 +3,11 @@ const {MIN_TICK, MAX_TICK, getSqrtRatioAtTick, getAmount0Delta, getAmount1Delta}
 /**
  * Width of the band of a concentrated pool. Every node must run the same `spacings` or their aggregates diverge; `margin` only decides how much is read, so nodes may differ in it.
  * - spacings: tick spacings counted below and above the active range
- * - margin: extra tick spacings read beyond the band so the kept data stays valid while the price moves
+ * - margin: extra tick spacings read beyond the band so the band stays covered when the price moves between the tick request and the pool read
  */
 const DEFAULT_BAND_SETTINGS = {
-    spacings: 5,
-    margin: 3
+    spacings: 8,
+    margin: 1
 }
 
 /**

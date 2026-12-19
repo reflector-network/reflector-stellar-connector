@@ -608,7 +608,7 @@ describe('TxCache pool snapshots', () => {
         expect(console.warn).toHaveBeenCalledWith(expect.objectContaining({msg: 'No pool snapshot for period', reason: 'ledger gap', boundary: T}))
     })
 
-    test('the worker hands takePoolSnapshot the kept ticks of the cache, the same map on every tick, and the band settings', async () => {
+    test('the worker hands takePoolSnapshot the plain pools the cache knows, the same set on every tick, and the band settings', async () => {
         takePoolSnapshot.mockResolvedValue({servedLedger: 101, instances: new Map()})
         const c = stoppedCache()
         c.poolContracts = new Map([['pool1', createMockPoolProvider()]])
@@ -617,10 +617,9 @@ describe('TxCache pool snapshots', () => {
         clearTimeout(c.__workerTimeout)
         await c.__worker((T + 60) * 1000)
         const [first, second] = takePoolSnapshot.mock.calls.map(call => call[0])
-        expect(first.keptTicks).toBeInstanceOf(Map)
-        expect(second.keptTicks).toBe(first.keptTicks)
-        expect(first.keptTicks).toBe(c.__keptTicks)
-        expect(first.bandSettings).toEqual({spacings: 5, margin: 3})
+        expect(first.plainPools).toBeInstanceOf(Set)
+        expect(second.plainPools).toBe(first.plainPools)
+        expect(first.bandSettings).toEqual({spacings: 8, margin: 1})
         takePoolSnapshot.mockReset()
     })
 
@@ -630,14 +629,14 @@ describe('TxCache pool snapshots', () => {
         await c.updateCache(60, 1, new Map(), new Set(), '', {spacings: 2, margin: 1})
         expect(c.bandSettings).toEqual({spacings: 2, margin: 1})
         await c.updateCache(60, 1, new Map(), new Set(), '')
-        expect(c.bandSettings).toEqual({spacings: 5, margin: 3})
+        expect(c.bandSettings).toEqual({spacings: 8, margin: 1})
     })
 
     test('a staged band reaches the provider as its seventh argument; a concentrated pool the provider returns null for is left out beside a classic one', () => {
         const c = stoppedCache()
         const classic = createMockPoolProvider()
         const concentrated = {processPoolInstance: jest.fn().mockReturnValue(null)}
-        const band = {keys: ['k'], keptTick: 5, spacings: 5, entries: new Map(), servedLedger: 101}
+        const band = {keys: ['k'], bandTick: 5, spacings: 5, entries: new Map(), servedLedger: 101}
         c.pendingPoolData.set(T - 60, {slot: T - 60, boundary: T, servedLedger: 101,
             poolData: new Map([['classic', {xdr: 'x', lastModifiedLedgerSeq: 3}], ['conc', {xdr: 'y', lastModifiedLedgerSeq: 3, band}]]),
             poolContracts: new Map([['classic', classic], ['conc', concentrated]]), validPairs: new Set()})

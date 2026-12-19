@@ -220,7 +220,7 @@ describe('AquaPoolProvider on-disk cache', () => {
                 extractAquaPoolData.mockReturnValueOnce({reserves: [...reserves], tokens: ['TOKEN_C', 'TOKEN_D'], stableData})
                 return provider.processPoolInstance('XDR', 'POOL_B', 'net', new Map(), 123, periodTimestamp, ...args)
             }
-            expect(run({keys: [], keptTick: 4, entries: new Map(), servedLedger: 1, spacings: 5})).toEqual(run())
+            expect(run({keys: [], bandTick: 4, entries: new Map(), servedLedger: 1, spacings: 5})).toEqual(run())
         })
 
         it('skips stable pools too shallow to price', () => {
@@ -238,7 +238,7 @@ describe('AquaPoolProvider on-disk cache', () => {
         const pair = [FIXTURE_TOKEN0, FIXTURE_TOKEN1].sort()
         const declared = new Map([['net', new Map([[AQUA_FIXTURE_POOL, pair]])]])
         const keys = getBandKeys(AQUA_FIXTURE_POOL, 'aqua', tick, 20, DEFAULT_BAND_SETTINGS)
-        const band = {keys, keptTick: tick, entries: new Map(), servedLedger: 9, spacings: 5}
+        const band = {keys, bandTick: tick, entries: new Map(), servedLedger: 9, spacings: 5}
         const build = (overrides = {}) =>
             buildAquaConcentratedInstance({tick, sqrtPriceX96, liquidity: 94196680n, tickSpacing: 20, ...overrides})
 

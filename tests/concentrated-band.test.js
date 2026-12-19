@@ -25,10 +25,10 @@ describe('concentrated band', () => {
 
     describe('resolveBandSettings', () => {
         test('defaults and overrides', () => {
-            expect(DEFAULT_BAND_SETTINGS).toEqual({spacings: 5, margin: 3})
-            expect(resolveBandSettings(undefined)).toEqual({spacings: 5, margin: 3})
-            expect(resolveBandSettings({})).toEqual({spacings: 5, margin: 3})
-            expect(resolveBandSettings({spacings: 20})).toEqual({spacings: 20, margin: 3})
+            expect(DEFAULT_BAND_SETTINGS).toEqual({spacings: 8, margin: 1})
+            expect(resolveBandSettings(undefined)).toEqual({spacings: 8, margin: 1})
+            expect(resolveBandSettings({})).toEqual({spacings: 8, margin: 1})
+            expect(resolveBandSettings({spacings: 20})).toEqual({spacings: 20, margin: 1})
             expect(resolveBandSettings({spacings: 96, margin: 3})).toEqual({spacings: 96, margin: 3})
         })
 
@@ -42,7 +42,7 @@ describe('concentrated band', () => {
         test('an unknown key is warned about once and ignored', () => {
             const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
             try {
-                expect(resolveBandSettings({foo: 1})).toEqual({spacings: 5, margin: 3})
+                expect(resolveBandSettings({foo: 1})).toEqual({spacings: 8, margin: 1})
                 expect(warn).toHaveBeenCalledTimes(1)
             } finally {
                 warn.mockRestore()

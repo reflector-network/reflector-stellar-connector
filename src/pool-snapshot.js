@@ -1,4 +1,5 @@
-const {readConcentratedState, getBandKeys} = require('./pools/concentrated/pool-storage')
+const {StrKey} = require('@stellar/stellar-sdk')
+const {readConcentratedState, getBandKeys, isBandCovered} = require('./pools/concentrated/pool-storage')
 const {DEFAULT_BAND_SETTINGS} = require('./pools/concentrated/band')
 
 /**
@@ -61,54 +62,68 @@ async function readPools(rpcConnector, contracts, bandKeys, spacings) {
 }
 
 /**
- * The tick entries to read with each concentrated pool: the keys around the tick the pool's last read had
- * @param {string[]} contracts - pools to read
- * @param {Map<string, {layout: string, tick: number, spacing: number}>} keptTicks - kept ticks by pool; entries of pools not in `contracts` are deleted
- * @param {{spacings: number, margin: number}} bandSettings - band settings
- * @return {Map<string, {keys: string[], keptTick: number, spacings: number}>}
+ * @param {string} contract - pool contract id
+ * @param {{xdr: string}} instance - its instance entry
+ * @return {{layout: string, tick: number, spacing: number}|null} the state of a concentrated pool, null for any other pool
  */
-function buildBandKeys(contracts, keptTicks, bandSettings) {
-    const wanted = new Set(contracts)
-    for (const contract of [...keptTicks.keys()]) {
-        if (!wanted.has(contract))
-            keptTicks.delete(contract)
+function readState(contract, instance) {
+    try {
+        return readConcentratedState(instance.xdr)
+    } catch (err) {
+        //one pool that cannot be read must not stop the others
+        console.debug({msg: 'Pool state not readable', poolId: contract, err})
+        return null
     }
+}
+
+/**
+ * Ask for the current tick of every pool that can be concentrated, and build the keys of the tick entries around it.
+ * The answer only says where to look: the pools are read again together with these entries
+ * @param {RpcConnector} rpcConnector - RPC connector
+ * @param {string[]} contracts - pools to read
+ * @param {Set<string>} plainPools - pools known not to be concentrated
+ * @param {{spacings: number, margin: number}} bandSettings - band settings
+ * @return {Promise<Map<string, {keys: string[], bandTick: number, spacings: number}>>} band keys by pool; a pool whose tick was not answered has none
+ */
+async function loadBandKeys(rpcConnector, contracts, plainPools, bandSettings) {
     const bandKeys = new Map()
-    for (const [contract, kept] of [...keptTicks]) {
-        try {
+    const candidates = contracts.filter(contract => StrKey.isValidContract(contract) && !plainPools.has(contract))
+    if (candidates.length === 0)
+        return bandKeys
+    const read = await readPools(rpcConnector, candidates, new Map(), bandSettings.spacings)
+    if (!read)
+        return bandKeys
+    for (const [contract, instance] of read.instances) {
+        const state = readState(contract, instance)
+        if (state)
             bandKeys.set(contract, {
-                keys: getBandKeys(contract, kept.layout, kept.tick, kept.spacing, bandSettings),
-                keptTick: kept.tick,
+                keys: getBandKeys(contract, state.layout, state.tick, state.spacing, bandSettings),
+                bandTick: state.tick,
                 spacings: bandSettings.spacings
             })
-        } catch (err) {
-            //one pool whose keys cannot be built is read without band keys; the others go on
-            keptTicks.delete(contract)
-            console.debug({msg: 'Band keys not buildable', poolId: contract, err})
-        }
     }
     return bandKeys
 }
 
 /**
- * Keep the tick of every concentrated pool a read returned, for the band keys of the next read
- * @param {Map<string, {xdr: string}>} instances - the read's instances
- * @param {Map<string, {layout: string, tick: number, spacing: number}>} keptTicks - kept ticks by pool
+ * Find the concentrated pools of a read whose band its tick entries do not cover, and note which pools are plain
+ * @param {Map<string, {xdr: string, band: object}>} instances - the read's instances
+ * @param {Set<string>} plainPools - pools known not to be concentrated; updated
+ * @return {Set<string>}
  */
-function keepTicks(instances, keptTicks) {
+function findUncovered(instances, plainPools) {
+    const uncovered = new Set()
     for (const [contract, instance] of instances) {
-        let state = null
-        try {
-            state = readConcentratedState(instance.xdr)
-        } catch (err) {
-            //one pool that cannot be read keeps no tick; the others go on
-            console.debug({msg: 'Pool state not readable', poolId: contract, err})
+        const state = readState(contract, instance)
+        if (!state) {
+            plainPools.add(contract)
+            continue
         }
-        if (state)
-            keptTicks.set(contract, {layout: state.layout, tick: state.tick, spacing: state.spacing})
-        else
-            keptTicks.delete(contract)
+        plainPools.delete(contract)
+        if (!isBandCovered(contract, state, instance.band))
+            uncovered.add(contract)
     }
+    return uncovered
 }
 
 /**
@@ -126,13 +141,13 @@ function keepTicks(instances, keptTicks) {
  * @param {function(): boolean} [options.isCancelled] - stops the tick when it returns true
  * @param {function(): number} [options.now] - clock, ms
  * @param {function(number): Promise<void>} [options.wait] - waits between polls
- * @param {Map<string, {layout: string, tick: number, spacing: number}>} [options.keptTicks] - tick of each concentrated pool at its last read, by pool; the band keys of the next read are built from it, and it is updated by every read
+ * @param {Set<string>} [options.plainPools] - pools known not to be concentrated, which are not asked for their tick; updated by every read. It only saves traffic: a pool wrongly in it is read again with its ticks
  * @param {{spacings: number, margin: number}} [options.bandSettings] - width of the band to read
  * @return {Promise<object>} snapshot or failure
  */
 async function takePoolSnapshot({
     rpcConnector, contracts, boundary, deadline, isCancelled = () => false, now = Date.now, wait = sleep,
-    keptTicks = new Map(), bandSettings = DEFAULT_BAND_SETTINGS
+    plainPools = new Set(), bandSettings = DEFAULT_BAND_SETTINGS
 }) {
     //the highest ledger seen closing before the boundary, and the first seen closing at or after it
     let highestInPeriod = 0
@@ -153,21 +168,26 @@ async function takePoolSnapshot({
             if (info.ledger > highestInPeriod)
                 highestInPeriod = info.ledger
             if (contracts.length > 0 && info.ledger > lastReadLedger) {
-                const bandKeys = buildBandKeys(contracts, keptTicks, bandSettings)
+                const bandKeys = await loadBandKeys(rpcConnector, contracts, plainPools, bandSettings)
                 const read = await readPools(rpcConnector, contracts, bandKeys, bandSettings.spacings)
                 if (read) {
-                    keepTicks(read.instances, keptTicks)
+                    const uncovered = findUncovered(read.instances, plainPools)
+                    if (uncovered.size > 0)
+                        console.debug({msg: 'Concentrated pools not covered by their tick entries - the ledger is read again', network: rpcConnector.network, servedLedger: read.servedLedger, pools: [...uncovered]})
                     //a read can be partial (requests at another ledger are dropped): reads of one ledger are merged.
-                    //Pools only in the held read stay; a pool in both takes the later read, whose keys were built
-                    //from the fresher kept tick (both are from the same ledger, each pool whole from one request)
+                    //Pools only in the held read stay; a pool in both takes the later read unless that one does not
+                    //cover it (both are from the same ledger, each pool whole from one request)
                     const held = reads.get(read.servedLedger)
                     if (held) {
-                        for (const [contract, instance] of read.instances)
-                            held.set(contract, instance)
+                        for (const [contract, instance] of read.instances) {
+                            if (!held.has(contract) || !uncovered.has(contract))
+                                held.set(contract, instance)
+                        }
                     } else
                         reads.set(read.servedLedger, new Map(read.instances))
-                    //a read that dropped pools leaves its ledger to be read again; the deadline ends the polling
-                    if (!read.droppedPools && read.servedLedger > lastReadLedger)
+                    //a read that dropped pools or left one uncovered leaves its ledger to be read again; the deadline
+                    //ends the polling
+                    if (!read.droppedPools && uncovered.size === 0 && read.servedLedger > lastReadLedger)
                         lastReadLedger = read.servedLedger
                 }
             }

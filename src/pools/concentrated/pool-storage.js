@@ -65,16 +65,16 @@ function tickKey(contractId, layout, tick, spacing) {
 }
 
 /**
- * Ledger keys of the tick data to read around a kept tick: a' + k s for k = -(N + M - 1) … N + M
+ * Ledger keys of the tick data to read around a tick: a' + k s, with a' the lower tick of its range, for k = -(N + M - 1) … N + M
  * @param {string} contractId - pool contract id
  * @param {string} layout - 'sushi' or 'aqua'
- * @param {number} keptTick - tick the read is centred on
+ * @param {number} bandTick - tick the read is centred on
  * @param {number} spacing - tick spacing
  * @param {{spacings: number, margin: number}} settings - band settings
  * @returns {string[]} base64 LedgerKey XDR, persistent contract data, without duplicates
  */
-function getBandKeys(contractId, layout, keptTick, spacing, settings) {
-    const a = activeRangeLower(keptTick, spacing)
+function getBandKeys(contractId, layout, bandTick, spacing, settings) {
+    const a = activeRangeLower(bandTick, spacing)
     const reach = settings.spacings + settings.margin
     const keys = new Set()
     for (let k = -(reach - 1); k <= reach; k++) {
@@ -105,6 +105,21 @@ function aquaChunkNets(entryXdr) {
 }
 
 /**
+ * Whether every tick the band of a pool state crosses was asked for
+ * @param {string} contractId - pool contract id
+ * @param {{layout: string, tick: number, spacing: number}} state - pool state
+ * @param {{keys: string[], spacings: number}} [band] - requested keys and band width
+ * @returns {boolean}
+ */
+function isBandCovered(contractId, state, band) {
+    if (!band)
+        return false
+    const requested = new Set(band.keys)
+    return bandCrossingTicks(state.tick, state.spacing, band.spacings)
+        .every(t => requested.has(tickKey(contractId, state.layout, t, state.spacing)))
+}
+
+/**
  * Turn the tick entries of a read into the amounts the pool offers within its band
  * @param {string} contractId - pool contract id
  * @param {{layout: string, tick: number, spacing: number, liquidity: bigint, sqrtPriceX96: bigint}} state - pool state of the same read
@@ -112,13 +127,10 @@ function aquaChunkNets(entryXdr) {
  * @returns {{status: 'ok', amount0: bigint, amount1: bigint, lowerTick: number, upperTick: number}|{status: 'uncovered'}|{status: 'inconsistent'}}
  */
 function computeBand(contractId, state, band) {
-    const requested = new Set(band.keys)
+    if (!isBandCovered(contractId, state, band))
+        return {status: 'uncovered'}
     const crossing = bandCrossingTicks(state.tick, state.spacing, band.spacings)
     const keyOf = new Map(crossing.map(t => [t, tickKey(contractId, state.layout, t, state.spacing)]))
-    for (const key of keyOf.values()) {
-        if (!requested.has(key))
-            return {status: 'uncovered'}
-    }
     //a requested key that is absent from the answer is net 0; an entry is used whatever its TTL
     const nets = new Map()
     const chunks = new Map()
@@ -163,7 +175,7 @@ function computeBand(contractId, state, band) {
  * Reserves a concentrated pool offers within its band, restated at the target precision
  * @param {string} contractId - pool contract id
  * @param {string} instanceXdr - contract instance entry in base64 XDR
- * @param {object} [band] - {keys, keptTick, entries, servedLedger, spacings}: the band read of the same ledger, if any
+ * @param {object} [band] - {keys, bandTick, entries, servedLedger, spacings}: the band read of the same ledger, if any
  * @param {number[]} digits - decimals of token0 and token1
  * @returns {object|null} {reserves, tick, spacing, activeLiquidity, lowerTick, upperTick, amounts}; null when the pool is not concentrated, the band is not covered or not consistent, or a side of it is empty
  */
@@ -173,10 +185,10 @@ function bandReserves(contractId, instanceXdr, band, digits) {
         console.warn({msg: 'Concentrated pool left out: tick data not consistent', poolId: contractId})
         return null
     }
-    const keptTick = band?.keptTick ?? null
-    const result = keptTick === null ? {status: 'uncovered'} : computeBand(contractId, state, band)
+    const bandTick = band?.bandTick ?? null
+    const result = bandTick === null ? {status: 'uncovered'} : computeBand(contractId, state, band)
     if (result.status === 'uncovered') {
-        console.info({msg: 'Concentrated pool left out of the read: band not covered', poolId: contractId, tick: state.tick, keptTick, servedLedger: band?.servedLedger})
+        console.info({msg: 'Concentrated pool left out of the read: band not covered', poolId: contractId, tick: state.tick, bandTick, servedLedger: band?.servedLedger})
         return null
     }
     if (result.status === 'inconsistent') {
@@ -204,5 +216,6 @@ module.exports = {
     readConcentratedState,
     getBandKeys,
     computeBand,
-    bandReserves
+    bandReserves,
+    isBandCovered
 }

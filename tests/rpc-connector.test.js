@@ -64,7 +64,7 @@ describe('RpcConnector.loadPoolSnapshot with tick entries', () => {
     const {StrKey} = require('@stellar/stellar-sdk')
     let connector
     const poolIds = n => Array.from({length: n}, (_, i) => StrKey.encodeContract(Buffer.alloc(32, i + 1)))
-    const bandOf = (pool, count) => ({keys: Array.from({length: count}, (_, j) => `band-${pool}-${j}`), keptTick: 10, spacings: 5})
+    const bandOf = (pool, count) => ({keys: Array.from({length: count}, (_, j) => `band-${pool}-${j}`), bandTick: 10, spacings: 5})
     //answers every requested key with an entry; band keys come back archived (liveUntilLedgerSeq 0)
     const serve = (ledgers) => {
         let call = 0
@@ -114,21 +114,21 @@ describe('RpcConnector.loadPoolSnapshot with tick entries', () => {
         expect(result.droppedPools).toBe(0)
         expect(result.instances.size).toBe(95)
         const banded = result.instances.get(pools[0])
-        expect(banded.band.keptTick).toBe(10)
+        expect(banded.band.bandTick).toBe(10)
         expect(banded.band.spacings).toBe(5)
         expect(banded.band.servedLedger).toBe(500)
         expect(banded.band.keys).toEqual(bandKeys.get(pools[0]).keys)
         expect([...banded.band.entries.keys()]).toEqual(bandKeys.get(pools[0]).keys)
         expect(banded.band.entries.get('band-' + pools[0] + '-0')).toBe('x:band-' + pools[0] + '-0')
         //every instance carries a band: pools without band keys have none to read, with the spacings of the read
-        expect(result.instances.get(pools[50]).band).toEqual({keys: [], keptTick: null, spacings: 5, entries: new Map(), servedLedger: 500})
+        expect(result.instances.get(pools[50]).band).toEqual({keys: [], bandTick: null, spacings: 8, entries: new Map(), servedLedger: 500})
     })
 
     it('gives pools without band keys the spacings it was asked for', async () => {
         const pools = poolIds(1)
         serve([500])
         const result = await connector.loadPoolSnapshot(pools, new Map(), 3)
-        expect(result.instances.get(pools[0]).band).toMatchObject({keys: [], keptTick: null, spacings: 3, servedLedger: 500})
+        expect(result.instances.get(pools[0]).band).toMatchObject({keys: [], bandTick: null, spacings: 3, servedLedger: 500})
     })
 
     it('starts the next request with a pool that does not fit into the keys left', async () => {
@@ -215,7 +215,7 @@ describe('RpcConnector.loadPoolSnapshot read through the band', () => {
             entries: params.keys.filter(key => answers.has(key)).map(key => ({key, xdr: answers.get(key), lastModifiedLedgerSeq: 5}))
         }))
         const connector = new RpcConnector(['http://rpc-url'], 'testnet')
-        const result = await connector.loadPoolSnapshot([FIXTURE_POOL], new Map([[FIXTURE_POOL, {keys, keptTick: tick, spacings: 5}]]))
+        const result = await connector.loadPoolSnapshot([FIXTURE_POOL], new Map([[FIXTURE_POOL, {keys, bandTick: tick, spacings: 5}]]))
         expect(result.servedLedger).toBe(900)
         const read = result.instances.get(FIXTURE_POOL)
         const reserves = bandReserves(FIXTURE_POOL, read.xdr, read.band, [7, 7])

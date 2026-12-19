@@ -33,7 +33,7 @@ class PoolProviderBase {
      * @param {Map<string, {decimals: number}>} tokenMeta - Metadata for tokens to aggregate pools data for
      * @param {number} lastModifiedLedger - pool's last-modified ledger seq (for logging)
      * @param {number} periodTimestamp - period the snapshot is priced for, in seconds
-     * @param {{keys: string[], keptTick: number, spacings: number, entries: Map<string, string>, servedLedger: number}} [band] - the tick entries of a concentrated pool, read with its instance at the same ledger; a missing band means the band is not covered
+     * @param {{keys: string[], bandTick: number, spacings: number, entries: Map<string, string>, servedLedger: number}} [band] - the tick entries of a concentrated pool, read with its instance at the same ledger; a missing band means the band is not covered
      * @return {{reserves: BigInt[], tokens: string[]}|null} - pool reserves and tokens or null if the pool is invalid.
      */
     processPoolInstance(poolInstance, contractId, network, tokenMeta, lastModifiedLedger, periodTimestamp) {

@@ -212,9 +212,9 @@ describe('StellarProvider', () => {
         await expect(provider.getPriceData({...args, options: {concentratedBand: {spacings: 0}}})).rejects.toThrow('Invalid concentrated band')
         expect(provider.cache.updateCache).not.toHaveBeenCalled()
         await provider.getPriceData({...args})
-        expect(provider.cache.updateCache.mock.calls[0][5]).toEqual({spacings: 5, margin: 3})
+        expect(provider.cache.updateCache.mock.calls[0][5]).toEqual({spacings: 8, margin: 1})
         await provider.getPriceData({...args, options: {concentratedBand: {spacings: 4}}})
-        expect(provider.cache.updateCache.mock.calls[1][5]).toEqual({spacings: 4, margin: 3})
+        expect(provider.cache.updateCache.mock.calls[1][5]).toEqual({spacings: 4, margin: 1})
     })
 
     test('getPriceData does not fetch XLM cross-price data when baseAsset is XLM', async () => {

@@ -82,9 +82,9 @@ describe('readConcentratedState', () => {
 describe('getBandKeys', () => {
     test('SushiSwap with the default settings', () => {
         const keys = getBandKeys(FIXTURE_POOL, 'sushi', -21491, 60, DEFAULT_BAND_SETTINGS)
-        expect(keys).toHaveLength(16)
-        expect(decodeKey(keys[0])).toEqual(['Tick', -21960])
-        expect(decodeKey(keys[15])).toEqual(['Tick', -21060])
+        expect(keys).toHaveLength(18)
+        expect(decodeKey(keys[0])).toEqual(['Tick', -22020])
+        expect(decodeKey(keys[17])).toEqual(['Tick', -21000])
     })
 
     test('SushiSwap with spacings 2 and margin 0', () => {
@@ -101,20 +101,27 @@ describe('getBandKeys', () => {
 
 describe('computeBand', () => {
     const spacing = 60
-    const keptTick = -21491
+    const bandTick = -21491
     const keptA = -21540
     const sushiState = tick => ({layout: 'sushi', tick, spacing, liquidity: 1000000n, sqrtPriceX96: getSqrtRatioAtTick(tick)})
     const sushiBand = (settings = DEFAULT_BAND_SETTINGS, entries = new Map()) => ({
-        keys: getBandKeys(FIXTURE_POOL, 'sushi', keptTick, spacing, settings),
+        keys: getBandKeys(FIXTURE_POOL, 'sushi', bandTick, spacing, settings),
         entries,
         spacings: settings.spacings
     })
 
-    test('a read moved up to 3 spacings is ok, 4 is uncovered', () => {
-        for (const moves of [-3, 0, 3])
+    test('a read moved by the margin of 1 spacing is ok, 2 is uncovered', () => {
+        for (const moves of [-1, 0, 1])
             expect(computeBand(FIXTURE_POOL, sushiState(keptA + moves * spacing), sushiBand()).status).toBe('ok')
-        for (const moves of [-4, 4])
+        for (const moves of [-2, 2])
             expect(computeBand(FIXTURE_POOL, sushiState(keptA + moves * spacing), sushiBand()).status).toBe('uncovered')
+    })
+
+    test('the keys of the widest band can be built at the ends of the tick range', () => {
+        for (const tick of [-887272, 887272]) {
+            for (const layout of ['sushi', 'aqua'])
+                expect(getBandKeys(FIXTURE_POOL, layout, tick, 16384, {spacings: 96, margin: 3}).length).toBeGreaterThan(0)
+        }
     })
 
     test('another spacing is uncovered', () => {
@@ -134,7 +141,7 @@ describe('computeBand', () => {
         const nets = new Map([[keptA + 2 * spacing, 400000n], [keptA - 1 * spacing, -250000n]])
         const entries = new Map([...nets].map(([t, n]) => [sushiKey(t), buildSushiTickEntry(t, n)]))
         const result = computeBand(FIXTURE_POOL, state, sushiBand(DEFAULT_BAND_SETTINGS, entries))
-        const expected = bandAmounts({...state, nets, spacings: 5})
+        const expected = bandAmounts({...state, nets, spacings: DEFAULT_BAND_SETTINGS.spacings})
         expect(result).toEqual({status: 'ok', ...expected})
         //the same without those entries differs: the entries were used (the archived one is just XDR, no TTL is seen)
         const empty = computeBand(FIXTURE_POOL, state, sushiBand())
@@ -206,48 +213,48 @@ describe('bandReserves', () => {
     const state = readConcentratedState(instance)
     const keys = getBandKeys(FIXTURE_POOL, 'sushi', tick, spacing, DEFAULT_BAND_SETTINGS)
 
-    test('no band gives null and the info line with keptTick null', () => {
+    test('no band gives null and the info line with bandTick null', () => {
         expect(bandReserves(FIXTURE_POOL, instance, undefined, [7, 7])).toBeNull()
         expect(info).toHaveBeenCalledWith(expect.objectContaining({
-            msg: 'Concentrated pool left out of the read: band not covered', poolId: FIXTURE_POOL, tick, keptTick: null
+            msg: 'Concentrated pool left out of the read: band not covered', poolId: FIXTURE_POOL, tick, bandTick: null
         }))
     })
 
     test('a band read without keys carries the ledger in the info line', () => {
-        const band = {keys: [], keptTick: null, entries: new Map(), servedLedger: 55, spacings: 5}
+        const band = {keys: [], bandTick: null, entries: new Map(), servedLedger: 55, spacings: 5}
         expect(bandReserves(FIXTURE_POOL, instance, band, [7, 7])).toBeNull()
-        expect(info).toHaveBeenCalledWith(expect.objectContaining({keptTick: null, servedLedger: 55}))
+        expect(info).toHaveBeenCalledWith(expect.objectContaining({bandTick: null, servedLedger: 55}))
     })
 
-    test('an uncovered band logs the info line with the kept tick', () => {
+    test('an uncovered band logs the info line with the tick it was read around', () => {
         const farKeys = getBandKeys(FIXTURE_POOL, 'sushi', tick + 1000, spacing, DEFAULT_BAND_SETTINGS)
-        const band = {keys: farKeys, keptTick: tick + 1000, entries: new Map(), servedLedger: 77, spacings: 5}
+        const band = {keys: farKeys, bandTick: tick + 1000, entries: new Map(), servedLedger: 77, spacings: 5}
         expect(bandReserves(FIXTURE_POOL, instance, band, [7, 7])).toBeNull()
-        expect(info).toHaveBeenCalledWith(expect.objectContaining({keptTick: tick + 1000, servedLedger: 77}))
+        expect(info).toHaveBeenCalledWith(expect.objectContaining({bandTick: tick + 1000, servedLedger: 77}))
     })
 
     test('an inconsistent band logs a warning', () => {
         const t = Math.floor(tick / spacing) * spacing + spacing
         const entries = new Map([[sushiKey(t), buildSushiTickEntry(t, null)]])
-        expect(bandReserves(FIXTURE_POOL, instance, {keys, keptTick: tick, entries, servedLedger: 1, spacings: 5}, [7, 7])).toBeNull()
+        expect(bandReserves(FIXTURE_POOL, instance, {keys, bandTick: tick, entries, servedLedger: 1, spacings: 5}, [7, 7])).toBeNull()
         expect(warn).toHaveBeenCalledWith(expect.objectContaining({msg: 'Concentrated pool left out: tick data not consistent', poolId: FIXTURE_POOL, tick}))
     })
 
     test('an instance that is not readable gives null and a warning', () => {
         const bad = buildSushiPoolInstance({tick: 2147483647})
-        expect(bandReserves(FIXTURE_POOL, bad, {keys, keptTick: tick, entries: new Map(), servedLedger: 1, spacings: 5}, [7, 7])).toBeNull()
+        expect(bandReserves(FIXTURE_POOL, bad, {keys, bandTick: tick, entries: new Map(), servedLedger: 1, spacings: 5}, [7, 7])).toBeNull()
         expect(warn).toHaveBeenCalledWith(expect.objectContaining({msg: 'Concentrated pool left out: tick data not consistent', poolId: FIXTURE_POOL}))
     })
 
     test('a band side of 0 gives null and the debug line', () => {
         const zero = buildSushiPoolInstance({tick, tickSpacing: spacing, liquidity: 0n})
-        const band = {keys, keptTick: tick, entries: new Map(), servedLedger: 1, spacings: 5}
+        const band = {keys, bandTick: tick, entries: new Map(), servedLedger: 1, spacings: 5}
         expect(bandReserves(FIXTURE_POOL, zero, band, [7, 7])).toBeNull()
         expect(debug).toHaveBeenCalledWith(expect.objectContaining({msg: 'Concentrated pool has no liquidity in its band', poolId: FIXTURE_POOL, tick}))
     })
 
     test('reserves are the band amounts restated with adjustPrecision', () => {
-        const band = {keys, keptTick: tick, entries: new Map(), servedLedger: 1, spacings: 5}
+        const band = {keys, bandTick: tick, entries: new Map(), servedLedger: 1, spacings: 5}
         const result = bandReserves(FIXTURE_POOL, instance, band, [7, 6])
         const expected = bandAmounts({...state, nets: new Map(), spacings: 5})
         expect(result.amounts).toEqual([expected.amount0, expected.amount1])

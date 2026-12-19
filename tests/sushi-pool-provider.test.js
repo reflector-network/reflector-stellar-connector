@@ -15,7 +15,7 @@ console.info = jest.fn()
 
 //a band that covers the pool at the tick of the default fixture, with no ticks crossed
 function bandFor(tick, spacing = 10) {
-    return {keys: getBandKeys(FIXTURE_POOL, 'sushi', tick, spacing, DEFAULT_BAND_SETTINGS), keptTick: tick, entries: new Map(), servedLedger: 5, spacings: 5}
+    return {keys: getBandKeys(FIXTURE_POOL, 'sushi', tick, spacing, DEFAULT_BAND_SETTINGS), bandTick: tick, entries: new Map(), servedLedger: 5, spacings: 5}
 }
 
 const NETWORK = 'Public Global Stellar Network ; September 2015'

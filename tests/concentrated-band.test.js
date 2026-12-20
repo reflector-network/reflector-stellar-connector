@@ -104,6 +104,24 @@ describe('concentrated band', () => {
             expect(res.amount1).toBe(0n)
         })
 
+        test('the ranges list the liquidity and the tokens of each tick range, from the lowest up', () => {
+            const P = sq(5)
+            const nets = new Map([[20, -400n * 10n ** 9n], [0, 600n * 10n ** 9n]])
+            const L = 1000n * 10n ** 9n
+            const {amount0, amount1, ranges} = bandAmounts({sqrtPriceX96: P, tick: 5, spacing: s, liquidity: L, nets, spacings: 2})
+            const low = 400n * 10n ** 9n
+            const high = 600n * 10n ** 9n
+            expect(ranges).toEqual([
+                [-20, low, 0n, getAmount1Delta(sq(-20), sq(-10), low)],
+                [-10, low, 0n, getAmount1Delta(sq(-10), sq(0), low)],
+                [0, L, getAmount0Delta(P, sq(10), L), getAmount1Delta(sq(0), P, L)],
+                [10, L, getAmount0Delta(sq(10), sq(20), L), 0n],
+                [20, high, getAmount0Delta(sq(20), sq(30), high), 0n]
+            ])
+            expect(ranges.reduce((sum, range) => sum + range[2], 0n)).toBe(amount0)
+            expect(ranges.reduce((sum, range) => sum + range[3], 0n)).toBe(amount1)
+        })
+
         test('a net that makes the liquidity negative gives null', () => {
             const nets = new Map([[20, -200n]])
             expect(bandAmounts({sqrtPriceX96: sq(5), tick: 5, spacing: s, liquidity: 100n, nets, spacings: 5})).toBeNull()

@@ -124,7 +124,7 @@ function isBandCovered(contractId, state, band) {
  * @param {string} contractId - pool contract id
  * @param {{layout: string, tick: number, spacing: number, liquidity: bigint, sqrtPriceX96: bigint}} state - pool state of the same read
  * @param {{keys: string[], entries: Map<string, string>, spacings: number}} band - requested keys, the answered entries (LedgerEntryData XDR by key), band width
- * @returns {{status: 'ok', amount0: bigint, amount1: bigint, lowerTick: number, upperTick: number}|{status: 'uncovered'}|{status: 'inconsistent'}}
+ * @returns {{status: 'ok', amount0: bigint, amount1: bigint, lowerTick: number, upperTick: number, ranges: Array<[number, bigint, bigint, bigint]>}|{status: 'uncovered'}|{status: 'inconsistent'}}
  */
 function computeBand(contractId, state, band) {
     if (!isBandCovered(contractId, state, band))
@@ -177,7 +177,7 @@ function computeBand(contractId, state, band) {
  * @param {string} instanceXdr - contract instance entry in base64 XDR
  * @param {object} [band] - {keys, bandTick, entries, servedLedger, spacings}: the band read of the same ledger, if any
  * @param {number[]} digits - decimals of token0 and token1
- * @returns {object|null} {reserves, tick, spacing, activeLiquidity, lowerTick, upperTick, amounts}; null when the pool is not concentrated, the band is not covered or not consistent, or a side of it is empty
+ * @returns {object|null} {reserves, tick, spacing, activeLiquidity, lowerTick, upperTick, amounts, bandTick, tickEntries, ranges}, where `tickEntries` is {requested, found} and `ranges`, for the log, is [lower tick, liquidity, token0, token1] of each tick range, the last three as decimal strings; null when the pool is not concentrated, the band is not covered or not consistent, or a side of it is empty
  */
 function bandReserves(contractId, instanceXdr, band, digits) {
     const state = readConcentratedState(instanceXdr)
@@ -186,18 +186,21 @@ function bandReserves(contractId, instanceXdr, band, digits) {
         return null
     }
     const bandTick = band?.bandTick ?? null
+    //an Aqua entry holds 16 ticks, a SushiSwap entry one; a tick with no liquidity change has no entry
+    const tickEntries = {requested: band?.keys.length ?? 0, found: band?.entries.size ?? 0}
     const result = bandTick === null ? {status: 'uncovered'} : computeBand(contractId, state, band)
     if (result.status === 'uncovered') {
-        console.info({msg: 'Concentrated pool left out of the read: band not covered', poolId: contractId, tick: state.tick, bandTick, servedLedger: band?.servedLedger})
+        console.info({msg: 'Concentrated pool left out of the read: band not covered', poolId: contractId, tick: state.tick, bandTick, tickEntries, servedLedger: band?.servedLedger})
         return null
     }
     if (result.status === 'inconsistent') {
-        console.warn({msg: 'Concentrated pool left out: tick data not consistent', poolId: contractId, tick: state.tick})
+        console.warn({msg: 'Concentrated pool left out: tick data not consistent', poolId: contractId, tick: state.tick, bandTick, tickEntries})
         return null
     }
     const amounts = [result.amount0, result.amount1]
+    const ranges = result.ranges.map(([lowerTick, ...values]) => [lowerTick, ...values.map(String)])
     if (amounts.some(a => a === 0n)) {
-        console.debug({msg: 'Concentrated pool has no liquidity in its band', poolId: contractId, tick: state.tick, amounts: amounts.map(String)})
+        console.debug({msg: 'Concentrated pool has no liquidity in its band', poolId: contractId, tick: state.tick, bandTick, tickEntries, amounts: amounts.map(String), ranges})
         return null
     }
     return {
@@ -207,7 +210,10 @@ function bandReserves(contractId, instanceXdr, band, digits) {
         activeLiquidity: state.liquidity,
         lowerTick: result.lowerTick,
         upperTick: result.upperTick,
-        amounts
+        amounts,
+        bandTick,
+        tickEntries,
+        ranges
     }
 }
 

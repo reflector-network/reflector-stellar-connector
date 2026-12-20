@@ -6,7 +6,7 @@ const {DEFAULT_BAND_SETTINGS} = require('../src/pools/concentrated/band')
 const {getSqrtRatioAtTick} = require('../src/pools/concentrated/tick-math')
 const {getBandKeys, bandReserves} = require('../src/pools/concentrated/pool-storage')
 const {calculateConcentratedPrice, calculatePoolVolumes} = require('../src/pools/utils')
-const {buildSushiPoolInstance, buildGetPoolEntry, FIXTURE_POOL, FIXTURE_TOKEN0, FIXTURE_TOKEN1} = require('./helpers/sushi-fixture')
+const {buildSushiPoolInstance, buildSushiTickEntry, buildGetPoolEntry, FIXTURE_POOL, FIXTURE_TOKEN0, FIXTURE_TOKEN1} = require('./helpers/sushi-fixture')
 
 console.warn = jest.fn()
 console.error = jest.fn()
@@ -146,6 +146,17 @@ describe('SushiPoolProvider', () => {
             expect(result.reserves).toEqual(calculatePoolVolumes(inBand.reserves, price))
             expect(console.debug).toHaveBeenCalledWith(expect.objectContaining({
                 msg: 'Pool data processed', tick: 13862, spacing: 10, bandTicks: [inBand.lowerTick, inBand.upperTick]
+            }))
+        })
+
+        it('logs the tick the band was read around and the tick entries asked for and found', () => {
+            const instance = buildSushiPoolInstance({sqrtPriceX96: getSqrtRatioAtTick(13862) + 777n})
+            const band = bandFor(13862)
+            band.bandTick = 13865
+            band.entries.set(band.keys[0], buildSushiTickEntry(13780, 0n))
+            provider.processPoolInstance(instance, FIXTURE_POOL, NETWORK, new Map(), 123, undefined, band)
+            expect(console.debug).toHaveBeenCalledWith(expect.objectContaining({
+                msg: 'Pool data processed', ranges: expect.arrayContaining([[13860, '73454788806576', expect.any(String), expect.any(String)]]), tick: 13862, bandTick: 13865, tickEntries: {requested: 18, found: 1}
             }))
         })
 

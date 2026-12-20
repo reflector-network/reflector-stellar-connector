@@ -157,6 +157,9 @@ class SushiPoolProvider extends PoolProviderBase {
                 activeLiquidity: inBand.activeLiquidity.toString(),
                 bandTicks: [inBand.lowerTick, inBand.upperTick],
                 bandAmounts: inBand.amounts.map(String),
+                bandTick: inBand.bandTick,
+                tickEntries: inBand.tickEntries,
+                ranges: inBand.ranges,
                 volumes: [poolData.reserves[0].toString(), poolData.reserves[1].toString()],
                 lastModifiedLedger
             })

@@ -315,6 +315,9 @@ class AquaPoolProvider extends PoolProviderBase {
                 activeLiquidity: inBand?.activeLiquidity.toString(),
                 bandTicks: inBand ? [inBand.lowerTick, inBand.upperTick] : undefined,
                 bandAmounts: inBand?.amounts.map(String),
+                bandTick: inBand?.bandTick,
+                tickEntries: inBand?.tickEntries,
+                ranges: inBand?.ranges,
                 volumes: [poolData.reserves[0].toString(), poolData.reserves[1].toString()],
                 lastModifiedLedger
             })

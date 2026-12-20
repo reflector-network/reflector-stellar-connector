@@ -19,7 +19,7 @@ const {AQUA_API_URL} = require('../src/pools/aqua/aqua-api')
 const {DEFAULT_BAND_SETTINGS} = require('../src/pools/concentrated/band')
 const {getSqrtRatioAtTick} = require('../src/pools/concentrated/tick-math')
 const {getBandKeys, bandReserves} = require('../src/pools/concentrated/pool-storage')
-const {buildAquaConcentratedInstance, AQUA_FIXTURE_POOL} = require('./helpers/aqua-concentrated-fixture')
+const {buildAquaConcentratedInstance, buildAquaChunkEntry, AQUA_FIXTURE_POOL} = require('./helpers/aqua-concentrated-fixture')
 const {FIXTURE_TOKEN0, FIXTURE_TOKEN1} = require('./helpers/sushi-fixture')
 
 const BACKUP_URL = 'https://backup.aqua.network/p/?count=500'
@@ -257,6 +257,14 @@ describe('AquaPoolProvider on-disk cache', () => {
             expect(result.tokens).toEqual([FIXTURE_TOKEN0, FIXTURE_TOKEN1])
             expect(console.debug).toHaveBeenCalledWith(expect.objectContaining({
                 msg: 'Pool data processed', tick, spacing: 20, bandTicks: [inBand.lowerTick, inBand.upperTick]
+            }))
+        })
+
+        it('logs the tick the band was read around and the tick entries asked for and found', () => {
+            const entries = new Map([[keys[1], buildAquaChunkEntry(0)]])
+            provider.processPoolInstance(build(), AQUA_FIXTURE_POOL, 'net', new Map(), 123, periodTimestamp, {...band, bandTick: 5, entries})
+            expect(console.debug).toHaveBeenCalledWith(expect.objectContaining({
+                msg: 'Pool data processed', ranges: expect.arrayContaining([[expect.any(Number), expect.any(String), expect.any(String), expect.any(String)]]), tick, bandTick: 5, tickEntries: {requested: 2, found: 1}
             }))
         })
 

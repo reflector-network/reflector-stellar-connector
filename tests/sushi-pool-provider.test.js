@@ -2,11 +2,21 @@
 const SushiPoolProvider = require('../src/pools/sushi/sushi-pool-provider')
 const {SUSHI_FACTORY, buildGetPoolLedgerKey} = require('../src/pools/sushi/sushi-pool-helper')
 const PoolType = require('../src/pools/pool-type')
-const {buildSushiPoolInstance, buildGetPoolEntry, FIXTURE_POOL, FIXTURE_TOKEN0, FIXTURE_TOKEN1} = require('./helpers/sushi-fixture')
+const {DEFAULT_BAND_SETTINGS} = require('../src/pools/concentrated/band')
+const {getSqrtRatioAtTick} = require('../src/pools/concentrated/tick-math')
+const {getBandKeys, bandReserves} = require('../src/pools/concentrated/pool-storage')
+const {calculateConcentratedPrice, calculatePoolVolumes} = require('../src/pools/utils')
+const {buildSushiPoolInstance, buildSushiTickEntry, buildGetPoolEntry, FIXTURE_POOL, FIXTURE_TOKEN0, FIXTURE_TOKEN1} = require('./helpers/sushi-fixture')
 
 console.warn = jest.fn()
 console.error = jest.fn()
 console.debug = jest.fn()
+console.info = jest.fn()
+
+//a band that covers the pool at the tick of the default fixture, with no ticks crossed
+function bandFor(tick, spacing = 10) {
+    return {keys: getBandKeys(FIXTURE_POOL, 'sushi', tick, spacing, DEFAULT_BAND_SETTINGS), bandTick: tick, entries: new Map(), servedLedger: 5, spacings: 5}
+}
 
 const NETWORK = 'Public Global Stellar Network ; September 2015'
 //wrapped classic asset contract ids on pubnet
@@ -125,11 +135,49 @@ describe('SushiPoolProvider', () => {
     })
 
     describe('processPoolInstance', () => {
-        it('produces min-corrected volumes from the pool instance', () => {
-            //fixture: price 4.0 token1 per token0, balances 50.0 / 100.0 - token0 side is worth 200, so token1 caps
-            const result = provider.processPoolInstance(buildSushiPoolInstance(), FIXTURE_POOL, NETWORK, new Map(), 123)
+        it('produces min-corrected volumes of the band amounts from the pool instance', () => {
+            const instance = buildSushiPoolInstance({sqrtPriceX96: getSqrtRatioAtTick(13862) + 777n})
+            const band = bandFor(13862)
+            const result = provider.processPoolInstance(instance, FIXTURE_POOL, NETWORK, new Map(), 123, undefined, band)
             expect(result.tokens).toEqual([FIXTURE_TOKEN0, FIXTURE_TOKEN1])
-            expect(result.reserves).toEqual([2500000000000000n, 10000000000000000n]) //[100.0 / 4.0, 100.0] at 14 decimals
+            const concentratedData = {sqrtPriceX96: getSqrtRatioAtTick(13862) + 777n, digits: [7, 7]}
+            const price = calculateConcentratedPrice(concentratedData)
+            const inBand = bandReserves(FIXTURE_POOL, instance, band, [7, 7])
+            expect(result.reserves).toEqual(calculatePoolVolumes(inBand.reserves, price))
+            expect(console.debug).toHaveBeenCalledWith(expect.objectContaining({
+                msg: 'Pool data processed', tick: 13862, spacing: 10, bandTicks: [inBand.lowerTick, inBand.upperTick]
+            }))
+        })
+
+        it('logs the tick the band was read around and the tick entries asked for and found', () => {
+            const instance = buildSushiPoolInstance({sqrtPriceX96: getSqrtRatioAtTick(13862) + 777n})
+            const band = bandFor(13862)
+            band.bandTick = 13865
+            band.entries.set(band.keys[0], buildSushiTickEntry(13780, 0n))
+            provider.processPoolInstance(instance, FIXTURE_POOL, NETWORK, new Map(), 123, undefined, band)
+            expect(console.debug).toHaveBeenCalledWith(expect.objectContaining({
+                msg: 'Pool data processed', ranges: expect.arrayContaining([[13860, '73454788806576', expect.any(String), expect.any(String)]]), tick: 13862, bandTick: 13865, tickEntries: {requested: 18, found: 1}
+            }))
+        })
+
+        it('counts the band amounts, not the whole balances', () => {
+            const sqrtPriceX96 = getSqrtRatioAtTick(13862) + 777n
+            const liquidity = 94196680n
+            const small = buildSushiPoolInstance({sqrtPriceX96, liquidity})
+            const big = buildSushiPoolInstance({sqrtPriceX96, liquidity, balance0: 5000000000n, balance1: 10000000000n}) //ten times
+            const band = bandFor(13862)
+            const a = provider.processPoolInstance(small, FIXTURE_POOL, NETWORK, new Map(), 123, undefined, band)
+            const b = provider.processPoolInstance(big, FIXTURE_POOL, NETWORK, new Map(), 123, undefined, band)
+            expect(b.reserves).toEqual(a.reserves)
+            const price = calculateConcentratedPrice({sqrtPriceX96, digits: [7, 7]})
+            const whole = calculatePoolVolumes([5000000000n * 10n ** 7n, 10000000000n * 10n ** 7n], price)
+            expect(b.reserves).not.toEqual(whole)
+        })
+
+        it('leaves out a pool when it has no band, and writes the info line', () => {
+            expect(provider.processPoolInstance(buildSushiPoolInstance(), FIXTURE_POOL, NETWORK, new Map(), 123)).toBeNull()
+            expect(console.info).toHaveBeenCalledWith(expect.objectContaining({msg: 'Concentrated pool left out of the read: band not covered', poolId: FIXTURE_POOL}))
+            expect(console.error).not.toHaveBeenCalled()
         })
 
         it('skips pools with uninitialized price', () => {

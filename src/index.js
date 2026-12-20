@@ -2,6 +2,7 @@ const RpcConnector = require('./rpc-connector')
 const {getDexVolumes} = require('./dex')
 const {getPoolVolumes, getPoolContracts, resolvePoolSources, configure: configurePools} = require('./pools')
 const {resolvePoolGuards} = require('./pools/pool-guards')
+const {resolveBandSettings} = require('./pools/concentrated/band')
 const {getVWAP, scaleValue, TARGET_DECIMALS, poolPairKey} = require('./utils')
 const TxCache = require('./cache')
 
@@ -178,7 +179,7 @@ class StellarProvider {
      * @param {number} options.count - number of periods
      * @param {string} [options.simSource] - account ID for simulateTransaction
      * @param {string[]} [options.crossAssets] - cross-price assets
-     * @param {{poolGuards: {minBaseVolume: number}, sources: Object.<string, object>}} [options.options] - caller options; this connector reads `poolGuards` and `sources` (the data source's providers block)
+     * @param {{poolGuards: {minBaseVolume: number}, concentratedBand: {spacings: number, margin: number}, sources: Object.<string, object>}} [options.options] - caller options; this connector reads `poolGuards`, `concentratedBand` (band of the concentrated pools, defaults `{spacings: 8, margin: 1}`) and `sources` (the data source's providers block)
      * @return {Array<Array<Array<{volume: BigInt, quoteVolume: BigInt, ts: number}>>>}
      */
     async getPriceData({baseAsset, assets, from, period, count, simSource, crossAssets, options}) {
@@ -191,6 +192,8 @@ class StellarProvider {
         }
         //the pool liquidity floor; overriding it on one node only removes that node from the cluster majority
         const guards = resolvePoolGuards(options?.poolGuards)
+        //the band of the concentrated pools; every node must run the same `spacings`; `margin` may differ between nodes
+        const bandSettings = resolveBandSettings(options?.concentratedBand)
         //load pool contracts for the specified assets, from the providers the data source enables
         const {contracts, validPairs} = await discoverPools(baseAsset, assets, this.network, crossAssets, options?.sources)
         //update cache with tokens metadata (cross assets included - their decimals scale cross-denominated pools)
@@ -198,7 +201,7 @@ class StellarProvider {
         //a tick still taking the snapshot for the period asked for has not staged it yet
         await this.cache.whenIdle()
         //update cache with recent transactions and pools data (merged contracts)
-        await this.cache.updateCache(period, count, contracts, validPairs, baseAsset)
+        await this.cache.updateCache(period, count, contracts, validPairs, baseAsset, bandSettings)
         //load all trade and pool volumes data for base and cross assets
         const volumes = getVolumesData(this.cache, baseAsset, assets, this.network, from, period, count, crossAssets, guards)
         //init result array of [period][asset] = [{volume, quoteVolume, ts}]

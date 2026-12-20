@@ -1,5 +1,12 @@
 /*eslint-disable no-undef */
+const {StrKey} = require('@stellar/stellar-sdk')
 const {takePoolSnapshot, SnapshotFailure} = require('../src/pool-snapshot')
+const {readConcentratedState} = require('../src/pools/concentrated/pool-storage')
+
+jest.mock('../src/pools/concentrated/pool-storage', () => ({
+    ...jest.requireActual('../src/pools/concentrated/pool-storage'),
+    readConcentratedState: jest.fn(() => null)
+}))
 
 console.debug = jest.fn()
 console.info = jest.fn()
@@ -57,7 +64,9 @@ function scriptedRpc(infos, reads = []) {
  * @param {object} [options] - test configuration
  * @returns {Promise<object>}
  */
-function run(rpc, {contracts = CONTRACTS, startAt = T * 1000 - 5000, deadline = T * 1000 + 10000, isCancelled} = {}) {
+function run(rpc, {
+    contracts = CONTRACTS, startAt = T * 1000 - 5000, deadline = T * 1000 + 10000, isCancelled, bandSettings
+} = {}) {
     let clock = startAt
     return takePoolSnapshot({
         rpcConnector: rpc,
@@ -65,6 +74,7 @@ function run(rpc, {contracts = CONTRACTS, startAt = T * 1000 - 5000, deadline = 
         boundary: T,
         deadline,
         isCancelled,
+        bandSettings,
         now: () => clock,
         wait: ms => {
             clock += ms
@@ -170,5 +180,95 @@ describe('takePoolSnapshot', () => {
         const rpc = scriptedRpc([info(101, -3), info(100, -8), info(102, 2)])
         expect((await run(rpc)).servedLedger).toBe(101)
         expect(rpc.loadPoolSnapshot).toHaveBeenCalledTimes(1)
+    })
+
+    describe('partial reads', () => {
+        //an RPC whose reads follow a script: each item is {servedLedger, droppedPools, pools: {id: data}}
+        function partialRpc(infos, script) {
+            const rpc = scriptedRpc(infos)
+            let i = 0
+            rpc.loadPoolSnapshot = jest.fn(() => {
+                const item = script[Math.min(i++, script.length - 1)]
+                return Promise.resolve({
+                    servedLedger: item.servedLedger,
+                    droppedPools: item.droppedPools || 0,
+                    instances: new Map(Object.entries(item.pools).map(([id, xdr]) => [id, {xdr}]))
+                })
+            })
+            return rpc
+        }
+
+        test('a read that dropped a pool is read again at the same ledger and the reads are merged', async () => {
+            const rpc = partialRpc([info(101, -8), info(101, -8), info(102, 2)], [
+                {servedLedger: 101, droppedPools: 1, pools: {'pool-a': 'a1'}},
+                {servedLedger: 101, pools: {'pool-b': 'b1'}}
+            ])
+            const result = await run(rpc)
+            expect(rpc.loadPoolSnapshot).toHaveBeenCalledTimes(2)
+            expect(result.servedLedger).toBe(101)
+            expect([...result.instances.keys()].sort()).toEqual(['pool-a', 'pool-b'])
+        })
+
+        test('two partial reads at one ledger with different pools give the union', async () => {
+            const rpc = partialRpc([info(101, -8), info(101, -8), info(101, -8), info(102, 2)], [
+                {servedLedger: 101, droppedPools: 1, pools: {'pool-a': 'a1'}},
+                {servedLedger: 101, droppedPools: 1, pools: {'pool-b': 'b1'}},
+                {servedLedger: 101, droppedPools: 1, pools: {'pool-c': 'c1'}}
+            ])
+            const result = await run(rpc, {contracts: ['pool-a', 'pool-b', 'pool-c']})
+            expect([...result.instances.keys()].sort()).toEqual(['pool-a', 'pool-b', 'pool-c'])
+        })
+
+        test('a pool in both reads of one ledger takes the later read', async () => {
+            const rpc = partialRpc([info(101, -8), info(101, -8), info(102, 2)], [
+                {servedLedger: 101, droppedPools: 1, pools: {'pool-a': 'old', 'pool-b': 'b1'}},
+                {servedLedger: 101, pools: {'pool-a': 'new'}}
+            ])
+            const result = await run(rpc)
+            expect(result.instances.get('pool-a')).toEqual({xdr: 'new'})
+            expect(result.instances.get('pool-b')).toEqual({xdr: 'b1'})
+        })
+
+        test('a read that keeps dropping a pool stops at the deadline', async () => {
+            const rpc = partialRpc([info(101, -8)], [{servedLedger: 101, droppedPools: 1, pools: {'pool-a': 'a1'}}])
+            const result = await run(rpc)
+            expect(result).toMatchObject({failure: SnapshotFailure.noLedgerPastBoundary})
+            expect(rpc.loadPoolSnapshot.mock.calls.length).toBeLessThan(40)
+        })
+    })
+
+    describe('band keys', () => {
+        const poolA = StrKey.encodeContract(Buffer.alloc(32, 1))
+        const poolB = StrKey.encodeContract(Buffer.alloc(32, 2))
+
+        test('the keys asked for follow the band settings', async () => {
+            readConcentratedState.mockReset()
+            readConcentratedState.mockImplementation(() => ({layout: 'sushi', tick: 125, spacing: 10, liquidity: 1n, sqrtPriceX96: 1n}))
+            const rpc = scriptedRpc([info(101, -8), info(102, 2)])
+            rpc.loadPoolSnapshot = jest.fn((contracts, bands) => Promise.resolve({servedLedger: 101, droppedPools: 0,
+                instances: new Map([[poolA, {xdr: 'x', band: bands.get(poolA)}]])}))
+            await run(rpc, {contracts: [poolA], bandSettings: {spacings: 2, margin: 1}})
+            const [tickRequest, poolRead] = rpc.loadPoolSnapshot.mock.calls
+            expect(tickRequest[1].size).toBe(0)
+            expect(poolRead[1].get(poolA).keys).toHaveLength(6)
+            expect(poolRead[1].get(poolA)).toMatchObject({bandTick: 125, spacings: 2})
+            expect(poolRead[2]).toBe(2)
+        })
+
+        test('a malformed instance gets no band keys and does not stop the others', async () => {
+            readConcentratedState.mockReset()
+            readConcentratedState.mockImplementation(x => {
+                if (x === 'bad')
+                    throw new Error('unexpected shape')
+                return {layout: 'sushi', tick: 5, spacing: 10, liquidity: 1n, sqrtPriceX96: 1n}
+            })
+            const rpc = scriptedRpc([info(101, -8), info(102, 2)])
+            rpc.loadPoolSnapshot = jest.fn((contracts, bands) => Promise.resolve({servedLedger: 101, droppedPools: 0,
+                instances: new Map([[poolA, {xdr: 'bad'}], [poolB, {xdr: 'good', band: bands.get(poolB)}]])}))
+            const result = await run(rpc, {contracts: [poolA, poolB]})
+            expect(result.servedLedger).toBe(101)
+            expect([...rpc.loadPoolSnapshot.mock.calls[1][1].keys()]).toEqual([poolB])
+            expect(rpc.loadPoolSnapshot).toHaveBeenCalledTimes(2)
+        })
     })
 })

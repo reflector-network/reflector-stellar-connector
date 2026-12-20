@@ -201,6 +201,22 @@ describe('StellarProvider', () => {
         expect([...validPairs].sort()).toEqual([`${usdcBase}|${asset}`, `XLM|${usdcBase}`])
     })
 
+    test('getPriceData resolves options.concentratedBand: bad values reject, none gives the defaults', async () => {
+        await provider.init({rpcUrls: ['url'], network: 'network', cacheDir})
+        provider.cache.period = 1000
+        getPoolContracts.mockResolvedValue({contracts: new Map(), validAssets: new Set()})
+        provider.cache.updateCache = jest.fn().mockResolvedValue()
+        getDexVolumes.mockReturnValue([[null]])
+        getPoolVolumes.mockReturnValue([[null]])
+        const args = {baseAsset: 'USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN', assets: ['TOKEN:GISSUER'], from: 1000, period: 1000, count: 1}
+        await expect(provider.getPriceData({...args, options: {concentratedBand: {spacings: 0}}})).rejects.toThrow('Invalid concentrated band')
+        expect(provider.cache.updateCache).not.toHaveBeenCalled()
+        await provider.getPriceData({...args})
+        expect(provider.cache.updateCache.mock.calls[0][5]).toEqual({spacings: 8, margin: 1})
+        await provider.getPriceData({...args, options: {concentratedBand: {spacings: 4}}})
+        expect(provider.cache.updateCache.mock.calls[1][5]).toEqual({spacings: 4, margin: 1})
+    })
+
     test('getPriceData does not fetch XLM cross-price data when baseAsset is XLM', async () => {
         await provider.init({rpcUrls: ['url'], network: 'network', cacheDir})
         provider.cache.period = 1000

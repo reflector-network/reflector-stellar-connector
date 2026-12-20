@@ -190,8 +190,10 @@ function resolveDigits(tokens, declared, tokenMeta) {
         const own = declaredDigits ? declaredDigits[i] : undefined
         if (meta) {
             //an entry without decimals is the failed-decimals() marker - the pool cannot be scaled safely
-            if (!Number.isInteger(meta.decimals))
+            if (!Number.isInteger(meta.decimals)) {
+                meta.droppedPools = (meta.droppedPools || 0) + 1 //counted for the warning of the fetch
                 return null
+            }
             if (own !== undefined && own !== meta.decimals) {
                 console.warn({msg: 'Pool declares decimals the token contract disagrees with', token: tokens[i], declared: own, actual: meta.decimals})
                 return null

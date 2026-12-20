@@ -1,13 +1,25 @@
 const {StrKey} = require('@stellar/stellar-sdk')
 const {xdrParseResult} = require('./dex/meta-processor')
+//a failed decimals() call is asked again in a later minute than the one it failed in, for five failures in a row,
+//then 60 minutes later; two calls at a time. Minutes are counted on the clock, not from the failure: a failed ask ends
+//about a second after its fetch started, and the next fetch, a minute after that start, must still ask it
+const DECIMALS_RETRY_MINUTE = 60 * 1000
+const SLOW_DECIMALS_RETRY_MINUTES = 60
+const MAX_QUICK_DECIMALS_RETRIES = 5
+const MAX_DECIMALS_REQUESTS = 2
+
 const {normalizeTimestamp, encodeAssetContractId, DEFAULT_DECIMALS, poolPairKey} = require('./utils')
 const {takePoolSnapshot} = require('./pool-snapshot')
+const {DEFAULT_BAND_SETTINGS} = require('./pools/concentrated/band')
 
 //a tick starts this long before its boundary, so it already holds a read of the period's last ledger when the next
 //ledger closes
 const snapshotLeadTime = 5000
 //and gives up this long after it: a node whose RPC shows no ledger past the boundary by then has no snapshot
 const snapshotDeadline = 10000
+//and its last request ends this long after it at the latest: callers ask for prices 15 s after the boundary and wait for
+//a running tick
+const snapshotRequestDeadline = 14000
 
 /**
  * @typedef {import('./rpc-connector')} RpcConnector
@@ -75,7 +87,10 @@ class TxCache {
                 contracts: [...poolContracts.keys()],
                 boundary,
                 deadline: targetTimestamp + snapshotDeadline,
-                isCancelled: () => this.__disposed
+                requestDeadline: targetTimestamp + snapshotRequestDeadline,
+                isCancelled: () => this.__disposed,
+                plainPools: this.__plainPools,
+                bandSettings: this.bandSettings
             })
             if (this.__disposed)
                 return
@@ -136,6 +151,17 @@ class TxCache {
      */
     poolContracts = null
     /**
+     * Pools known not to be concentrated; a snapshot does not ask for their tick
+     * @type {Set<string>}
+     * @private
+     */
+    __plainPools = new Set()
+    /**
+     * Width of the band of the concentrated pools, set by updateCache and read by the next tick
+     * @type {{spacings: number, margin: number}}
+     */
+    bandSettings = DEFAULT_BAND_SETTINGS
+    /**
      * Keys of the (base, asset) pairs whose pools discovery tried for poolContracts (poolPairKey); null until the
      * first updateCache
      * @type {Set<string>|null}
@@ -175,6 +201,12 @@ class TxCache {
      * @type {Map<string, {decimals: number}>}
      */
     tokensMeta = new Map()
+    /**
+     * The last updateTokenMeta call; the next one waits for it
+     * @type {Promise<void>}
+     * @private
+     */
+    __tokenMetaChain = Promise.resolve()
 
     /**
      * @param {Map<number, {timestamp: number, txs:[{txHash: string, trades: Trade[]}] }>} txData - ledger data
@@ -279,7 +311,22 @@ class TxCache {
      * @param {string} accountId - Account ID to use for simulating transactions (default is the system account from Reflector pubnet cluster)
      * @return {Promise<void>}
      */
-    async updateTokenMeta(assets, accountId = "GDLMOS3LF2CRRFCWDJ6TX3YIEYBBTZGAF3BSSEXOXFZWYHSCOHT6DRFX") {
+    updateTokenMeta(assets, accountId = "GDLMOS3LF2CRRFCWDJ6TX3YIEYBBTZGAF3BSSEXOXFZWYHSCOHT6DRFX") {
+        //calls run one at a time: a call that arrives while another runs waits for it, then checks again which tokens
+        //are due, so overlapping calls ask a token once and at most MAX_DECIMALS_REQUESTS asks are in flight in all
+        const call = this.__tokenMetaChain.then(() => this.__loadTokenMeta(assets, accountId))
+        //a call that fails does not block the calls after it
+        this.__tokenMetaChain = call.catch(() => undefined)
+        return call
+    }
+
+    /**
+     * @param {string[]} assets - List of asset contract IDs to update metadata for
+     * @param {string} accountId - Account ID to use for simulating transactions
+     * @return {Promise<void>}
+     * @private
+     */
+    async __loadTokenMeta(assets, accountId) {
         //a classic asset is always wrapped with 7 decimals, so its SAC metadata is known without an RPC round trip
         for (const asset of assets) {
             if (!asset || StrKey.isValidContract(asset))
@@ -294,33 +341,53 @@ class TxCache {
         }
         if (!accountId)
             return
-        const now = Date.now()
-        //find all tokens that are not loaded yet, or that need to be retried due to previous failed attempt (with 1 hour cooldown)
-        const tokensToLoad = assets
-            .filter(a => StrKey.isValidContract(a))
-            .filter(a => !this.tokensMeta.has(a)
-                || now - this.tokensMeta.get(a).failedAt > 60 * 60 * 1000)
+        const minute = Math.floor(Date.now() / DECIMALS_RETRY_MINUTE)
+        //find all tokens that are not loaded yet, or whose failed call is due again: in a later minute than the
+        //failure for the first five failures in a row (so several calls within one minute ask it once), then 60
+        //minutes after it. A marker without failures counts as none
+        const tokensToLoad = [...new Set(assets.filter(a => StrKey.isValidContract(a)))]
+            .filter(a => {
+                const meta = this.tokensMeta.get(a)
+                if (!meta)
+                    return true
+                if (meta.failedAt === undefined)
+                    return false //loaded
+                const minutesSinceFailure = minute - Math.floor(meta.failedAt / DECIMALS_RETRY_MINUTE)
+                if ((meta.failures || 0) >= MAX_QUICK_DECIMALS_RETRIES)
+                    return minutesSinceFailure >= SLOW_DECIMALS_RETRY_MINUTES
+                return minutesSinceFailure > 0
+            })
         if (tokensToLoad.length === 0)
             return
-        const requests = []
-        for (const token of tokensToLoad) {
-            const request = this.rpcConnector.simulateTransaction(accountId, {
-                function: 'decimals',
-                contract: token,
-                args: []
-            }).then(result => {
-                const res = Number(result[0])
-                if (isNaN(res) || res < 0 || res > 255)
-                    throw new Error(`Invalid decimals value for token ${token}: ${result[0]}`)
-                this.tokensMeta.set(token, {decimals: res})
-                console.info({msg: 'Token decimals loaded', token, decimals: res})
-            }).catch(err => {
-                console.error({msg: 'Error loading token decimals', token, err})
-                this.tokensMeta.set(token, {failedAt: now}) //set empty meta to avoid repeated failed attempts
-            })
-            requests.push(request)
+        //at most MAX_DECIMALS_REQUESTS simulations run at once; when one ends the next starts
+        const queue = tokensToLoad.slice()
+        const worker = async () => {
+            while (queue.length > 0) {
+                const token = queue.shift()
+                try {
+                    const result = await this.rpcConnector.simulateTransaction(accountId, {
+                        function: 'decimals',
+                        contract: token,
+                        args: []
+                    })
+                    const res = Number(result[0])
+                    if (isNaN(res) || res < 0 || res > 255)
+                        throw new Error(`Invalid decimals value for token ${token}: ${result[0]}`)
+                    this.tokensMeta.set(token, {decimals: res})
+                    console.info({msg: 'Token decimals loaded', token, decimals: res})
+                } catch (err) {
+                    console.error({msg: 'Error loading token decimals', token, err})
+                    const previous = this.tokensMeta.get(token)
+                    //the marker keeps the failures in a row and the pools dropped since the last warning
+                    this.tokensMeta.set(token, {
+                        failedAt: Date.now(),
+                        failures: (previous?.failures || 0) + 1,
+                        droppedPools: previous?.droppedPools || 0
+                    })
+                }
+            }
         }
-        await Promise.all(requests)
+        await Promise.all(Array.from({length: Math.min(MAX_DECIMALS_REQUESTS, tokensToLoad.length)}, worker))
     }
 
     /**
@@ -329,9 +396,11 @@ class TxCache {
      * @param {Map<string, PoolProviderBase>} poolContracts - List of pool contracts to fetch with their providers
      * @param {Set<string>} [validPairs] - pairs whose pools discovery tried (poolPairKey); none when omitted
      * @param {string} [discoveryKey] - the base asset the discovery was made for
+     * @param {{spacings: number, margin: number}} [bandSettings] - width of the band of the concentrated pools
      * @return {Promise<void>}
      */
-    async updateCache(period, limit, poolContracts, validPairs = new Set(), discoveryKey = '') {
+    async updateCache(period, limit, poolContracts, validPairs = new Set(), discoveryKey = '', bandSettings = DEFAULT_BAND_SETTINGS) {
+        this.bandSettings = bandSettings
         //update tracked contracts, and the pairs their discovery tried. Each base asset's call replaces its own
         //discovery and the tick reads the union, so calls for different base assets on one source cannot take turns
         //erasing each other's pools and pairs
@@ -421,7 +490,7 @@ class TxCache {
                     continue //not in the pool set the snapshot was read with - skip
                 //the state is taken at the boundary, so a stableswap amplification ramp is evaluated there
                 const {reserves, tokens} = provider.processPoolInstance(instanceData.xdr, contractId, this.network,
-                    this.tokensMeta, instanceData.lastModifiedLedgerSeq, boundary) || {}
+                    this.tokensMeta, instanceData.lastModifiedLedgerSeq, boundary, instanceData.band) || {}
                 if (!reserves || !tokens)
                     continue //invalid or unsupported pool - skip
                 slotPools.set(contractId, {reserves, tokens})
@@ -435,6 +504,13 @@ class TxCache {
             console.info({msg: 'Pool reserves snapshot', network: this.network, timestamp: slot, boundary, servedLedger, pools: appliedPools})
         }
         this.pendingPoolData.clear()
+        //one warning per token whose marker dropped pools since the last one
+        for (const [token, meta] of this.tokensMeta) {
+            if (!(meta.droppedPools > 0))
+                continue
+            console.warn({msg: 'Pools left out: token decimals unknown', token, pools: meta.droppedPools, failures: meta.failures})
+            meta.droppedPools = 0
+        }
     }
 
     /**

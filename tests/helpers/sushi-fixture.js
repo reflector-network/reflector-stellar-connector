@@ -10,7 +10,7 @@ function mapEntry(key, val) {
 
 /**
  * Build a base64 LedgerEntryData for a SushiSwap pool contract instance
- * @param {object} [overrides] - sqrtPriceX96, balance0, balance1, token0, token1 overrides
+ * @param {object} [overrides] - sqrtPriceX96, balance0, balance1, token0, token1, liquidity, tick, tickSpacing overrides
  * @return {string}
  */
 function buildSushiPoolInstance(overrides = {}) {
@@ -19,20 +19,23 @@ function buildSushiPoolInstance(overrides = {}) {
         balance0 = 500000000n, //50.0 at 7 decimals
         balance1 = 1000000000n, //100.0 at 7 decimals
         token0 = FIXTURE_TOKEN0,
-        token1 = FIXTURE_TOKEN1
+        token1 = FIXTURE_TOKEN1,
+        liquidity = 73454788806576n,
+        tick = 13862,
+        tickSpacing = 10
     } = overrides
     const params = xdr.ScVal.scvMap([
         mapEntry('factory', new Address('CD3KRKGDRVWPXVB3VXLUMQKMX6XZ6Q2H334IVZD4XXNAMKSRVQL5GLYF').toScVal()),
         mapEntry('fee', xdr.ScVal.scvU32(500)),
-        mapEntry('tick_spacing', xdr.ScVal.scvI32(10)),
+        mapEntry('tick_spacing', xdr.ScVal.scvI32(tickSpacing)),
         mapEntry('token0', new Address(token0).toScVal()),
         mapEntry('token1', new Address(token1).toScVal())
     ])
     const pstate = xdr.ScVal.scvMap([
-        mapEntry('liquidity', nativeToScVal(73454788806576n, {type: 'u128'})),
+        mapEntry('liquidity', nativeToScVal(liquidity, {type: 'u128'})),
         mapEntry('slot0', xdr.ScVal.scvMap([
             mapEntry('sqrt_price_x96', nativeToScVal(sqrtPriceX96, {type: 'u256'})),
-            mapEntry('tick', xdr.ScVal.scvI32(13862))
+            mapEntry('tick', xdr.ScVal.scvI32(tick))
         ]))
     ])
     const bline = xdr.ScVal.scvMap([
@@ -83,8 +86,36 @@ function buildGetPoolEntry(factory, token0, token1, fee, pool) {
     return entry.toXdr('base64')
 }
 
+/**
+ * Build a base64 LedgerEntryData for a SushiSwap tick entry (persistent, key ["Tick", i32])
+ * @param {number} tick - tick index
+ * @param {bigint|null} net - liquidity_net; null leaves the field out (a malformed entry)
+ * @param {string} [pool] - pool contract id
+ * @return {string}
+ */
+function buildSushiTickEntry(tick, net, pool = FIXTURE_POOL) {
+    const gross = net === null ? 0n : (net < 0n ? -net : net)
+    const fields = [
+        mapEntry('fee_growth_outside_0_x128', nativeToScVal(0n, {type: 'u256'})),
+        mapEntry('fee_growth_outside_1_x128', nativeToScVal(0n, {type: 'u256'})),
+        mapEntry('initialized', xdr.ScVal.scvBool(gross !== 0n)),
+        mapEntry('liquidity_gross', nativeToScVal(gross, {type: 'u128'}))
+    ]
+    if (net !== null)
+        fields.push(mapEntry('liquidity_net', nativeToScVal(net, {type: 'i128'})))
+    const entry = xdr.LedgerEntryData.contractData(new xdr.ContractDataEntry({
+        ext: xdr.ExtensionPoint.v0(),
+        contract: new Address(pool).toScAddress(),
+        key: xdr.ScVal.scvVec([xdr.ScVal.scvSymbol('Tick'), xdr.ScVal.scvI32(tick)]),
+        durability: xdr.ContractDataDurability.persistent,
+        val: xdr.ScVal.scvMap(fields)
+    }))
+    return entry.toXdr('base64')
+}
+
 module.exports = {
     buildSushiPoolInstance,
+    buildSushiTickEntry,
     buildGetPoolEntry,
     FIXTURE_POOL,
     FIXTURE_TOKEN0,

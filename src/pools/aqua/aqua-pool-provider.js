@@ -6,6 +6,7 @@ const {encodeAssetContractId, normalizeTimestamp} = require('../../utils')
 const {calculateConcentratedPrice, calculatePoolVolumes} = require('../utils')
 const PoolProviderBase = require('../pool-provider-base')
 const PoolType = require('../pool-type')
+const {bandReserves} = require('../concentrated/pool-storage')
 const {loadAquaPools, AQUA_API_URL} = require('./aqua-api')
 const {extractAquaPoolData, calculatePrice} = require('./aqua-pool-helper')
 
@@ -256,9 +257,10 @@ class AquaPoolProvider extends PoolProviderBase {
      * @param {Map<string, {decimals: number}>} tokenMeta - Metadata for tokens to aggregate pools data for
      * @param {number} lastModifiedLedger - pool's last-modified ledger seq
      * @param {number} periodTimestamp - period the snapshot is priced for, in seconds
-     * @return {{reserves: BigInt[], tokens: string[]}|null} - pool reserves and tokens or null if the pool is invalid
+     * @param {object} [band] - {keys, bandTick, entries, servedLedger, spacings}: the band read of the same ledger, if any; used by concentrated pools only
+     * @return {{reserves: BigInt[], tokens: string[]}|null} - pool reserves and tokens or null if the pool is invalid or its band is not usable
      */
-    processPoolInstance(poolInstance, contractId, network, tokenMeta, lastModifiedLedger, periodTimestamp) {
+    processPoolInstance(poolInstance, contractId, network, tokenMeta, lastModifiedLedger, periodTimestamp, band) {
         try {
             //extract pool data
             const poolData = extractAquaPoolData(poolInstance, tokenMeta)
@@ -280,6 +282,7 @@ class AquaPoolProvider extends PoolProviderBase {
             const rawReserves = [poolData.reserves[0].toString(), poolData.reserves[1].toString()]
             const kind = poolData.stableData ? 'stableswap' : poolData.concentratedData ? 'concentrated' : 'constant_product'
             let price = null
+            let inBand = null
             if (poolData.stableData || poolData.concentratedData) {
                 price = poolData.stableData
                     ? calculatePrice(poolData.reserves, poolData.stableData, periodTimestamp)
@@ -288,7 +291,15 @@ class AquaPoolProvider extends PoolProviderBase {
                     console.debug({msg: 'Skipping pool with no computable price', poolId: contractId, kind, rawReserves, lastModifiedLedger})
                     return null
                 }
-                poolData.reserves = calculatePoolVolumes(poolData.reserves, price)
+                let volumeReserves = poolData.reserves
+                if (poolData.concentratedData) {
+                    //the pool offers the tokens of its band, not its whole balances
+                    inBand = bandReserves(contractId, poolInstance, band, poolData.concentratedData.digits)
+                    if (!inBand)
+                        return null
+                    volumeReserves = inBand.reserves
+                }
+                poolData.reserves = calculatePoolVolumes(volumeReserves, price)
             }
             //single consolidated entry with everything needed to reconstruct how the pool volumes were formed
             console.debug({
@@ -299,6 +310,14 @@ class AquaPoolProvider extends PoolProviderBase {
                 price: price === null ? undefined : price.toString(),
                 sqrtPriceX96: poolData.concentratedData?.sqrtPriceX96?.toString(),
                 digits: poolData.concentratedData?.digits,
+                tick: inBand?.tick,
+                spacing: inBand?.spacing,
+                activeLiquidity: inBand?.activeLiquidity.toString(),
+                bandTicks: inBand ? [inBand.lowerTick, inBand.upperTick] : undefined,
+                bandAmounts: inBand?.amounts.map(String),
+                bandTick: inBand?.bandTick,
+                tickEntries: inBand?.tickEntries,
+                ranges: inBand?.ranges,
                 volumes: [poolData.reserves[0].toString(), poolData.reserves[1].toString()],
                 lastModifiedLedger
             })

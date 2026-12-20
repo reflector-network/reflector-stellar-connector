@@ -17,6 +17,9 @@ const {DEFAULT_BAND_SETTINGS} = require('./pools/concentrated/band')
 const snapshotLeadTime = 5000
 //and gives up this long after it: a node whose RPC shows no ledger past the boundary by then has no snapshot
 const snapshotDeadline = 10000
+//and its last request ends this long after it at the latest: callers ask for prices 15 s after the boundary and wait for
+//a running tick
+const snapshotRequestDeadline = 14000
 
 /**
  * @typedef {import('./rpc-connector')} RpcConnector
@@ -84,6 +87,7 @@ class TxCache {
                 contracts: [...poolContracts.keys()],
                 boundary,
                 deadline: targetTimestamp + snapshotDeadline,
+                requestDeadline: targetTimestamp + snapshotRequestDeadline,
                 isCancelled: () => this.__disposed,
                 plainPools: this.__plainPools,
                 bandSettings: this.bandSettings

@@ -580,7 +580,7 @@ describe('TxCache pool snapshots', () => {
         c.poolContracts = poolContracts
         c.validPairs = new Set(['B|A'])
         await c.__worker(T * 1000)
-        expect(takePoolSnapshot).toHaveBeenCalledWith(expect.objectContaining({contracts: ['pool1'], boundary: T, deadline: T * 1000 + 10000}))
+        expect(takePoolSnapshot).toHaveBeenCalledWith(expect.objectContaining({contracts: ['pool1'], boundary: T, deadline: T * 1000 + 10000, requestDeadline: T * 1000 + 14000}))
         expect([...c.pendingPoolData.values()]).toEqual([{slot: T - 60, boundary: T, servedLedger: 101, poolData: instances, poolContracts, validPairs: new Set(['B|A'])}])
     })
 

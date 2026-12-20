@@ -293,7 +293,7 @@ describe('RpcConnector', () => {
             invokeRpcMethod.mockResolvedValueOnce({foo: 'bar'})
             const hash = 'abc123'
             const result = await connector.getTransaction(hash)
-            expect(invokeRpcMethod).toHaveBeenCalledWith(['http://rpc-url'], 'getTransaction', {hash})
+            expect(invokeRpcMethod).toHaveBeenCalledWith(['http://rpc-url'], 'getTransaction', {hash}, undefined)
             expect(result).toEqual({foo: 'bar'})
         })
     })

@@ -132,9 +132,13 @@ class RpcConnector {
         return ranges.filter(r => r.from <= r.to)
     }
 
-    async getLedgerInfo() {
+    /**
+     * @param {{deadline: number}} [options] - time, ms, at which the request ends at the latest
+     * @return {Promise<{secondsPerLedger: number, latestLedger: number, oldestLedger: number, oldestLedgerCloseTime: number, latestLedgerCloseTime: number}>}
+     */
+    async getLedgerInfo(options = undefined) {
         //retrieve latest available ledger sequence
-        const {latestLedgerCloseTime: latestLedgerCloseTimeStr, latestLedger, oldestLedgerCloseTime: oldestLedgerCloseTimeStr, oldestLedger} = await this.getTransaction('0'.repeat(64))
+        const {latestLedgerCloseTime: latestLedgerCloseTimeStr, latestLedger, oldestLedgerCloseTime: oldestLedgerCloseTimeStr, oldestLedger} = await this.getTransaction('0'.repeat(64), options)
 
         const latestLedgerCloseTime = Number(latestLedgerCloseTimeStr)
         const oldestLedgerCloseTime = Number(oldestLedgerCloseTimeStr)
@@ -151,9 +155,10 @@ class RpcConnector {
      * @param {string[]} contracts - pool contract IDs, or classic liquidity pool IDs (hex)
      * @param {Map<string, {keys: string[], bandTick: number, spacings: number}>} [bandKeys] - tick entry keys to read with the instance of a concentrated pool, by pool
      * @param {number} [spacings] - band width the pools without band keys are read for
+     * @param {{deadline: number}} [options] - time, ms, at which the requests end at the latest
      * @return {Promise<{instances: Map<string, object>, servedLedger: number, droppedPools: number}|null>} the pools' entries (a pool with no entry is omitted; every entry has `band`: {keys, bandTick, spacings, entries, servedLedger}, with no keys and `bandTick` null for a pool read without band keys), the ledger they were read at and the number of pools dropped for being served at another ledger; null when a request failed or request 1 has no usable ledger
      */
-    async loadPoolSnapshot(contracts, bandKeys = new Map(), spacings = DEFAULT_BAND_SETTINGS.spacings) {
+    async loadPoolSnapshot(contracts, bandKeys = new Map(), spacings = DEFAULT_BAND_SETTINGS.spacings, options = undefined) {
         //a request holds whole pools: the instance key, then the pool's band keys
         const requests = []
         let current = null
@@ -176,7 +181,7 @@ class RpcConnector {
         let results
         try {
             results = await Promise.all(requests.map(request =>
-                invokeRpcMethod(this.rpcUrls, 'getLedgerEntries', {keys: request.keys}, {validateResult: validateEntriesResult})
+                invokeRpcMethod(this.rpcUrls, 'getLedgerEntries', {keys: request.keys}, {...options, validateResult: validateEntriesResult})
             ))
         } catch (err) {
             console.warn({msg: 'Pool read failed', network: this.network, err})
@@ -255,10 +260,15 @@ class RpcConnector {
         return {entries, latestLedger, servedLedgers}
     }
 
-    async getTransaction(hash) {
+    /**
+     * @param {string} hash - transaction hash
+     * @param {{deadline: number}} [options] - time, ms, at which the request ends at the latest
+     * @return {Promise<object>}
+     */
+    async getTransaction(hash, options = undefined) {
         if (!hash)
             throw new Error('Transaction hash is required')
-        return await invokeRpcMethod(this.rpcUrls, 'getTransaction', {hash})
+        return await invokeRpcMethod(this.rpcUrls, 'getTransaction', {hash}, options)
     }
 
     /**

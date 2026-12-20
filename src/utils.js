@@ -209,21 +209,28 @@ function rememberGoodUrl(urls, url) {
  * @param {string[]} rpcs - RPC URLs
  * @param {string} method - RPC method name
  * @param {{}} params - Parameters to pass to RPC
- * @param {{[timeout], [signal], [validateResult]}} [options] - request timeout, abort signal, and a validator that rejects an unusable answer
+ * @param {{[timeout], [signal], [validateResult], [deadline]}} [options] - request timeout, abort signal, a validator that rejects an unusable answer,
+ * and the time, ms, at which the call ends at the latest: a request still running then is cancelled and none is sent after it
  * @return {Promise<any>}
  */
 async function invokeRpcMethod(rpcs, method, params = undefined, options = undefined) {
+    const {deadline = Infinity} = options || {}
     for (let i = 0; i < 3; i++) { //max 3 attempts
         try {
             const errAggr = []
             for (const rpcUrl of orderByLastGood(rpcs)) {
+                const timeLeft = deadline - Date.now()
+                if (timeLeft <= 0) {
+                    errAggr.push({host: rpcHost(rpcUrl), err: 'not sent: the deadline has passed'})
+                    break
+                }
                 let timeOut = null
                 try {
                 //eslint-disable-next-line prefer-const
                     let {timeout = 15_000, signal, validateResult} = options || {}
                     if (!signal) {
                         const abortController = new AbortController()
-                        timeOut = setTimeout(() => abortController.abort(), timeout)
+                        timeOut = setTimeout(() => abortController.abort(), Math.min(timeout, timeLeft))
                         signal = abortController.signal
                     }
                     const res = await fetch(rpcUrl, {
@@ -262,7 +269,7 @@ async function invokeRpcMethod(rpcs, method, params = undefined, options = undef
             }
             throw new Error('Failed to invoke RPC method on all provided URLs', {cause: {errAggr, params, options}})
         } catch (e) {
-            if (i === 2) {
+            if (i === 2 || Date.now() >= deadline) {
                 throw e
             }
             console.warn({msg: 'RPC call failed, retrying', method, attempt: i + 1, err: e?.cause?.errAggr || e.message})

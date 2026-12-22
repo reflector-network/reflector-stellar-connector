@@ -69,7 +69,7 @@ class TxCache {
         const boundary = targetTimestamp / 1000
         console.info({msg: 'Start stellar-connector pools instance worker', network: this.network, targetTimestamp})
         try {
-            //an empty set would read as "this asset has no pools" and let the period's DEX trades count
+            //no pool set yet: there is nothing to read for the period
             if (!this.poolContracts) {
                 //a data source no contract prices from never gets a pool set: say so once, not every period
                 const log = this.__noPoolsReported ? console.debug : console.warn
@@ -99,7 +99,7 @@ class TxCache {
                 console.warn({msg: 'No pool snapshot for period', network: this.network, boundary, reason: failure, ...details})
                 return
             }
-            //the state at the period's last ledger belongs to the period that the boundary closes, beside its DEX trades
+            //the state at the period's last ledger belongs to the period that the boundary closes
             const slot = boundary - this.period
             const {servedLedger, instances: poolData} = result
             this.pendingPoolData.set(slot, {slot, boundary, servedLedger, poolData, poolContracts, validPairs})
@@ -413,8 +413,6 @@ class TxCache {
             for (const pair of discovery.validPairs)
                 this.validPairs.add(pair)
         }
-        //process transaction data
-        await this.__processTxData(period, limit)
         //process pending pool data
         this.__processPoolData()
         //clean up unneeded entries from cache

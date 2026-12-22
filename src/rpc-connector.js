@@ -47,7 +47,7 @@ function validateEntriesResult(result, rpcUrl) {
 class RpcConnector {
     /**
      * Create RPC connector instance
-     * @param {string[]} rpcUrls - URLs of the RPC servers with enabled `getTransactions` and `getLedgerEntries` endpoints
+     * @param {string[]} rpcUrls - URLs of the RPC servers with enabled `getTransaction`, `getLedgerEntries` and `simulateTransaction` endpoints
      * @param {string} network - Network passphrase
      */
     constructor(rpcUrls, network) {

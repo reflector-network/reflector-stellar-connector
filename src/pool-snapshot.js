@@ -131,8 +131,8 @@ function findUncovered(instances, plainPools) {
 
 /**
  * Read the pools' state at the last ledger that closed before a period boundary, and prove it is that ledger. A ledger
- * closing exactly at the boundary belongs to the next period, as its trades do (a trade is bucketed by its close time
- * rounded down). A read at ledger N is inside the period once a ledger at or after N is seen closing before the
+ * closing exactly at the boundary belongs to the next period: a ledger is counted in the period of its close time
+ * rounded down. A read at ledger N is inside the period once a ledger at or after N is seen closing before the
  * boundary, because close times rise with the sequence. It is the period's last ledger when the first ledger seen
  * closing at or after the boundary is N + 1. The proof uses only ledger numbers and close times, which are the same on
  * every RPC server, so it holds whichever URL answered which call

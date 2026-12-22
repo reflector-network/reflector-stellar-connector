@@ -141,18 +141,24 @@ describe('TxCache', () => {
         expect(pools).toEqual([{tokens: ['A'], reserves: [1n], poolId: 'id1'}, {tokens: ['B'], reserves: [2n], poolId: 'id2'}])
     })
 
-    test('updateCache calls rpcConnector methods and evicts expired', async () => {
+    test('updateCache applies the pool data and evicts expired', async () => {
         const rpc = createMockRpcConnector()
         const cache = createCache(rpc, 60, 1)
         cache.__processPoolData = jest.fn()
         cache.__evictExpired = jest.fn()
         const poolContracts = new Map([['id', createMockPoolProvider()]])
         await cache.updateCache(60, 1, poolContracts)
-        expect(rpc.generateLedgerRanges).toHaveBeenCalled()
-        expect(rpc.fetchTransactions).toHaveBeenCalled()
         expect(cache.poolContracts).toEqual(poolContracts)
         expect(cache.__processPoolData).toHaveBeenCalled()
         expect(cache.__evictExpired).toHaveBeenCalled()
+    })
+
+    test('updateCache asks the RPC for no transactions', async () => {
+        const rpc = createMockRpcConnector()
+        const cache = createCache(rpc, 60, 1)
+        await cache.updateCache(60, 1, new Map())
+        expect(rpc.generateLedgerRanges).not.toHaveBeenCalled()
+        expect(rpc.fetchTransactions).not.toHaveBeenCalled()
     })
 
     test('__evictExpired removes old entries', () => {
@@ -436,7 +442,8 @@ describe('TxCache', () => {
             }
         })
 
-        await cache.updateCache(60, 5, new Map())
+        //the loading of transactions is not part of updateCache any more
+        await cache.__processTxData(60, 5)
 
         const slot60 = cache.timestampData.get(60)
         const slot180 = cache.timestampData.get(180)

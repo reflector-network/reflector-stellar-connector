@@ -76,10 +76,6 @@ describe('StellarProvider', () => {
         provider.cache.period = 1000
         getPoolContracts.mockResolvedValue({contracts: new Map(), validAssets: new Set()})
         provider.cache.updateCache = jest.fn().mockResolvedValue()
-        getDexVolumes.mockReturnValue([
-            [{asset: {type: 1, code: 'USD'}, volume: 5n, quoteVolume: 20n, ts: 1000}, {asset: {type: 1, code: 'EUR'}, volume: 15n, quoteVolume: 60n, ts: 1000}],
-            [{asset: {type: 1, code: 'USD'}, volume: 10n, quoteVolume: 20n, ts: 2000}, {asset: {type: 1, code: 'EUR'}, volume: 30n, quoteVolume: 60n, ts: 2000}]
-        ])
         getPoolVolumes.mockReturnValue([
             [{asset: {type: 1, code: 'USD'}, volume: 5n, quoteVolume: 10n, ts: 1000}, {asset: {type: 1, code: 'EUR'}, volume: 15n, quoteVolume: 30n, ts: 1000}],
             [{asset: {type: 1, code: 'USD'}, volume: 10n, quoteVolume: 20n, ts: 2000}, {asset: {type: 1, code: 'EUR'}, volume: 30n, quoteVolume: 60n, ts: 2000}]
@@ -95,17 +91,16 @@ describe('StellarProvider', () => {
         const result = await provider.getPriceData(options)
         expect(result).toHaveLength(2)
         expect(result[0]).toHaveLength(2)
-        //period 0, USD: dex(5/20) + pool(5/10) => volume=10, quoteVolume=30
-        expect(result[0][0]).toEqual([{volume: 10n, quoteVolume: 30n, ts: 1000}])
-        //period 1, EUR: dex(30/60) + pool(30/60) => volume=60, quoteVolume=120
-        expect(result[1][1]).toEqual([{volume: 60n, quoteVolume: 120n, ts: 2000}])
+        //period 0, USD: pool(5/10)
+        expect(result[0][0]).toEqual([{volume: 5n, quoteVolume: 10n, ts: 1000}])
+        //period 1, EUR: pool(30/60)
+        expect(result[1][1]).toEqual([{volume: 30n, quoteVolume: 60n, ts: 2000}])
     })
 
     test('getPriceData waits for a running pool tick before it reads the cache', async () => {
         await provider.init({rpcUrls: ['url'], network: 'network', cacheDir})
         provider.cache.period = 1000
         getPoolContracts.mockResolvedValue({contracts: new Map(), validAssets: new Set()})
-        getDexVolumes.mockReturnValue([[]])
         getPoolVolumes.mockReturnValue([[]])
         const order = []
         let release = null
@@ -132,7 +127,6 @@ describe('StellarProvider', () => {
         provider.cache.period = 1000
         getPoolContracts.mockResolvedValue({contracts: new Map(), validAssets: new Set()})
         provider.cache.updateCache = jest.fn().mockResolvedValue()
-        getDexVolumes.mockReturnValue([null, []])
         getPoolVolumes.mockReturnValue([[], null])
 
         const options = {
@@ -156,7 +150,6 @@ describe('StellarProvider', () => {
         getPoolContracts.mockResolvedValue({contracts: new Map(), validAssets: new Set()})
         provider.cache.updateCache = jest.fn().mockResolvedValue()
         //no direct USDC data for the token
-        getDexVolumes.mockReturnValue([[null]])
         getPoolVolumes.mockReturnValue([[null]])
 
         const crossAssets = ['XLM']
@@ -171,9 +164,10 @@ describe('StellarProvider', () => {
         //getPoolContracts should be called once for USDC base + once per cross asset (XLM, yUSDC)
         expect(getPoolContracts).toHaveBeenCalledTimes(crossAssets.length + 1)
         expect(getPoolContracts).toHaveBeenCalledWith('XLM', [usdcBase, asset], undefined, 'resolved-sources')
-        //getDexVolumes should be called once for USDC base + once per cross asset (XLM, yUSDC)
-        expect(getDexVolumes).toHaveBeenCalledTimes(crossAssets.length + 1)
-        expect(getDexVolumes).toHaveBeenCalledWith(expect.anything(), 'XLM', [usdcBase, asset], undefined, 1000, 1000, 1)
+        //the pool volumes are read once for the USDC base and once per cross asset
+        expect(getPoolVolumes).toHaveBeenCalledTimes(crossAssets.length + 1)
+        expect(getPoolVolumes).toHaveBeenCalledWith(expect.anything(), 'XLM', [usdcBase, asset], undefined, 1000, 1000, 1, {minBaseVolume: 100})
+        expect(getDexVolumes).not.toHaveBeenCalled()
         expect(result).toHaveLength(1)
     })
 
@@ -187,7 +181,6 @@ describe('StellarProvider', () => {
             validAssets: new Set(base === usdcBase ? [asset] : [usdcBase])
         }))
         provider.cache.updateCache = jest.fn().mockResolvedValue()
-        getDexVolumes.mockReturnValue([[null]])
         getPoolVolumes.mockReturnValue([[null]])
         await provider.getPriceData({baseAsset: usdcBase, assets: [asset], from: 1000, period: 1000, count: 1,
             crossAssets: ['XLM'], options: {sources: {AQUA: {}}}})
@@ -206,7 +199,6 @@ describe('StellarProvider', () => {
         provider.cache.period = 1000
         getPoolContracts.mockResolvedValue({contracts: new Map(), validAssets: new Set()})
         provider.cache.updateCache = jest.fn().mockResolvedValue()
-        getDexVolumes.mockReturnValue([[null]])
         getPoolVolumes.mockReturnValue([[null]])
         const args = {baseAsset: 'USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN', assets: ['TOKEN:GISSUER'], from: 1000, period: 1000, count: 1}
         await expect(provider.getPriceData({...args, options: {concentratedBand: {spacings: 0}}})).rejects.toThrow('Invalid concentrated band')
@@ -222,7 +214,6 @@ describe('StellarProvider', () => {
         provider.cache.period = 1000
         getPoolContracts.mockResolvedValue({contracts: new Map(), validAssets: new Set()})
         provider.cache.updateCache = jest.fn().mockResolvedValue()
-        getDexVolumes.mockReturnValue([[null]])
         getPoolVolumes.mockReturnValue([[null]])
 
         await provider.getPriceData({
@@ -235,7 +226,7 @@ describe('StellarProvider', () => {
         })
         //getPoolContracts should be called once for XLM base + once for yUSDC cross asset (XLM excluded from cross since it's the base)
         expect(getPoolContracts).toHaveBeenCalledTimes(1)
-        expect(getDexVolumes).toHaveBeenCalledTimes(1)
+        expect(getPoolVolumes).toHaveBeenCalledTimes(1)
     })
 
     test('getCrossVolumes incorporates XLM price into asset volumes', async () => {
@@ -247,7 +238,7 @@ describe('StellarProvider', () => {
         provider.cache.updateCache = jest.fn().mockResolvedValue()
 
         //no direct USDC pair for the token
-        getDexVolumes.mockImplementation((_cache, baseAsset) => {
+        getPoolVolumes.mockImplementation((_cache, baseAsset) => {
             if (baseAsset === 'XLM') {
                 return [[
                     {volume: 1000n, quoteVolume: 500n}, //XLM/USDC accumulator
@@ -256,7 +247,6 @@ describe('StellarProvider', () => {
             }
             return [[null]] //no direct USDC data
         })
-        getPoolVolumes.mockReturnValue([[null]])
 
         const result = await provider.getPriceData({
             baseAsset: usdcBase,
@@ -281,17 +271,13 @@ describe('StellarProvider', () => {
         getPoolContracts.mockResolvedValue({contracts: new Map(), validAssets: new Set()})
         provider.cache.updateCache = jest.fn().mockResolvedValue()
 
-        getDexVolumes.mockImplementation((_cache, baseAsset) => {
+        getPoolVolumes.mockImplementation((_cache, baseAsset) => {
             if (baseAsset === 'XLM') {
                 return [[
-                    {volume: 300n, quoteVolume: 300n}, //XLM/USDC pool: 300 XLM traded for 300 USDC
-                    {volume: 200n, quoteVolume: 400n}  //XLM/TOKEN pool: 200 XLM traded for 400 TOKEN
+                    {volume: 300n, quoteVolume: 300n}, //XLM/USDC pool: 300 XLM against 300 USDC
+                    {volume: 200n, quoteVolume: 400n}  //XLM/TOKEN pool: 200 XLM against 400 TOKEN
                 ]]
             }
-            return [[null]]
-        })
-        getPoolVolumes.mockImplementation((_cache, baseAsset) => {
-            if (baseAsset === 'XLM') return [[null, null]]
             return [[null]]
         })
 
@@ -319,10 +305,10 @@ describe('StellarProvider', () => {
         getPoolContracts.mockResolvedValue({contracts: new Map(), validAssets: new Set()})
         provider.cache.updateCache = jest.fn().mockResolvedValue()
 
-        getDexVolumes.mockImplementation((_cache, baseAsset) => {
+        getPoolVolumes.mockImplementation((_cache, baseAsset) => {
             if (baseAsset === 'XLM') {
                 return [
-                    [   //period 0: no XLM/USDC trades, rate is unavailable
+                    [   //period 0: no XLM/USDC volume, rate is unavailable
                         {volume: 0n, quoteVolume: 0n},
                         {volume: 200n, quoteVolume: 400n}
                     ],
@@ -332,10 +318,6 @@ describe('StellarProvider', () => {
                     ]
                 ]
             }
-            return [[null], [null]]
-        })
-        getPoolVolumes.mockImplementation((_cache, baseAsset) => {
-            if (baseAsset === 'XLM') return [[null, null], [null, null]]
             return [[null], [null]]
         })
 
@@ -373,12 +355,11 @@ describe('StellarProvider', () => {
         expect(getPoolContracts).not.toHaveBeenCalled()
     })
 
-    test('pool volumes are computed with the resolved guards, independently of the trades', async () => {
+    test('pool volumes are computed with the resolved guards', async () => {
         await provider.init({rpcUrls: ['url'], network: 'network', cacheDir})
         provider.cache.period = 1000
         getPoolContracts.mockResolvedValue({contracts: new Map(), validAssets: new Set()})
         provider.cache.updateCache = jest.fn().mockResolvedValue()
-        getDexVolumes.mockReturnValue([[{volume: 5n, quoteVolume: 20n}]])
         getPoolVolumes.mockReturnValue([[null]])
 
         await provider.getPriceData({baseAsset: 'XLM', assets: ['USD:GISSUER'], from: 1000, period: 1000, count: 1})
@@ -408,5 +389,31 @@ describe('StellarProvider', () => {
             count: 1,
             options: {poolGuards: {minBaseVolume: -1}}
         })).rejects.toThrow('Invalid pool guard value for minBaseVolume')
+    })
+
+    test('getPriceData counts pools only', async () => {
+        await provider.init({rpcUrls: ['url'], network: 'network', cacheDir})
+        provider.cache.period = 1000
+        getPoolContracts.mockResolvedValue({contracts: new Map(), validAssets: new Set()})
+        provider.cache.updateCache = jest.fn().mockResolvedValue()
+        getDexVolumes.mockReturnValue([[{volume: 5n, quoteVolume: 20n}]])
+        getPoolVolumes.mockReturnValue([[{volume: 10n, quoteVolume: 40n}]])
+        const res = await provider.getPriceData({baseAsset: 'XLM', assets: ['A:G1'], from: 1000, period: 1000, count: 1})
+        expect(res[0][0][0]).toMatchObject({volume: 10n, quoteVolume: 40n})
+        expect(getDexVolumes).not.toHaveBeenCalled()
+    })
+
+    test('getPriceData warns for each requested period that has no pool snapshot', async () => {
+        await provider.init({rpcUrls: ['url'], network: 'network', cacheDir})
+        provider.cache.period = 1000
+        provider.cache.hasPoolDataForPeriod = jest.fn(from => from !== 2000)
+        getPoolContracts.mockResolvedValue({contracts: new Map(), validAssets: new Set()})
+        provider.cache.updateCache = jest.fn().mockResolvedValue()
+        getPoolVolumes.mockReturnValue([[null], [null]])
+        await provider.getPriceData({baseAsset: 'XLM', assets: ['A:G1'], from: 1000, period: 1000, count: 2})
+        const lines = console.warn.mock.calls.map(c => c[0]).filter(l => l.msg === 'No pool snapshot for period')
+        //the connector is mocked in this file and has no network
+        expect(lines).toEqual([{msg: 'No pool snapshot for period', network: undefined, from: 2000, to: 3000}])
+        expect(provider.cache.hasPoolDataForPeriod.mock.calls).toEqual([[1000, 2000], [2000, 3000]])
     })
 })

@@ -33,7 +33,7 @@ describe('TxCache', () => {
         }
         const cache = new TxCache(stubConnector, 60, 16)
         try {
-            await cache.updateCache(60, 5, new Map())
+            await cache.__processTxData(60, 5)
             expect(cache.lastCachedLedger).toBe(1)
             const slot = normalizeTimestamp(createdAt, 60)
             expect(cache.getTradesForPeriod(slot, slot + 60)).toEqual([])
@@ -61,7 +61,7 @@ describe('TxCache', () => {
         }
         const cache = new TxCache(stubConnector, 60, 16)
         try {
-            await cache.updateCache(60, 5, new Map())
+            await cache.__processTxData(60, 5)
             const slot = normalizeTimestamp(createdAt, 60)
             expect(cache.timestampData.get(slot).processedTxs.has('good')).toBe(true)
             expect(cache.lastCachedLedger).toBe(2)

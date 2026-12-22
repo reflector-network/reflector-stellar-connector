@@ -1,5 +1,4 @@
 const RpcConnector = require('./rpc-connector')
-const {getDexVolumes} = require('./dex')
 const {getPoolVolumes, getPoolContracts, resolvePoolSources, configure: configurePools} = require('./pools')
 const {resolvePoolGuards} = require('./pools/pool-guards')
 const {resolveBandSettings} = require('./pools/concentrated/band')
@@ -52,21 +51,11 @@ async function discoverPools(baseAsset, assets, network, crossAssets, sources) {
  * @returns {{volume: BigInt, quoteVolume: BigInt}[]}
  */
 function getVolumesData(cache, baseAsset, assets, network, from, period, count, crossAssets, guards) {
-    //trades and pools are two observations of the same period; the trades count only when the period has its pool snapshot
+    //the pool reserves of a period's snapshot are the one observation of the period
     const volumesData = [
-        getDexVolumes(cache, baseAsset, assets, network, from, period, count),
         getPoolVolumes(cache, baseAsset, assets, network, from, period, count, guards)
     ]
     for (const crossAsset of crossAssets.filter(asset => asset !== baseAsset)) {
-        const crossAssetTradesData = getDexVolumes(
-            cache,
-            crossAsset,
-            [baseAsset, ...assets],
-            network,
-            from,
-            period,
-            count
-        )
         const crossAssetPoolsData = getPoolVolumes(
             cache,
             crossAsset,
@@ -77,7 +66,7 @@ function getVolumesData(cache, baseAsset, assets, network, from, period, count, 
             count,
             guards
         )
-        const normalized = normalizeCrossVolumes([crossAssetTradesData, crossAssetPoolsData], count, assets.length, crossAsset)
+        const normalized = normalizeCrossVolumes([crossAssetPoolsData], count, assets.length, crossAsset)
         volumesData.push(...normalized)
     }
     return volumesData
@@ -95,7 +84,7 @@ function aggregateVolumes(volumeData) {
 }
 
 /**
- * Compute the price based on trades and pools data
+ * Compute the price of the summed volumes
  * @param {{volume: BigInt, quoteVolume: BigInt}[]} volumeData - volume data
  * @return {BigInt}
  */
@@ -183,7 +172,7 @@ class StellarProvider {
      * @return {Array<Array<Array<{volume: BigInt, quoteVolume: BigInt, ts: number}>>>}
      */
     async getPriceData({baseAsset, assets, from, period, count, simSource, crossAssets, options}) {
-        //the cache buckets transactions and pool snapshots by its own period; any other value silently mis-weights pools
+        //the cache keeps the pool snapshots by its own period; any other value silently mis-weights pools
         if (period !== this.cache.period)
             throw new Error(`Unsupported period ${period}. This connector aggregates ${this.cache.period}-second periods.`)
         //set crossAssets if not provided
@@ -200,15 +189,18 @@ class StellarProvider {
         await this.cache.updateTokenMeta([baseAsset, ...assets, ...crossAssets], simSource)
         //a tick still taking the snapshot for the period asked for has not staged it yet
         await this.cache.whenIdle()
-        //update cache with recent transactions and pools data (merged contracts)
+        //hand the cache the pools to read and apply the pool snapshots taken since the last call
         await this.cache.updateCache(period, count, contracts, validPairs, baseAsset, bandSettings)
-        //load all trade and pool volumes data for base and cross assets
+        //load the pool volumes for the base and cross assets
         const volumes = getVolumesData(this.cache, baseAsset, assets, this.network, from, period, count, crossAssets, guards)
         //init result array of [period][asset] = [{volume, quoteVolume, ts}]
         const data = Array.from({length: count})
             .map(() => Array.from({length: assets.length}).map(() => null))
         for (let i = 0; i < count; i++) {
             const ts = from + period * i
+            //a period without its pool snapshot has no volume: say so for the period asked for
+            if (!this.cache.hasPoolDataForPeriod(ts, ts + period))
+                console.warn({msg: 'No pool snapshot for period', network: this.network, from: ts, to: ts + period})
             const summary = []
             for (let j = 0; j < assets.length; j++) {
                 const assetVolumes = volumes.map(v => v?.[i]?.[j])

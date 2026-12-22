@@ -1,7 +1,7 @@
 const {xdr, Address, scValToNative} = require('@stellar/stellar-sdk')
 const {adjustPrecision} = require('../../utils')
 const {extractInstanceStorage, getContractInstanceValues} = require('../utils')
-const {activeRangeLower, bandCrossingTicks, bandAmounts} = require('./band')
+const {activeRangeLower, bandCrossingTicks, bandAmounts, isPriceInsideTick} = require('./band')
 const {MIN_TICK, MAX_TICK} = require('./tick-math')
 
 //number of ticks in one Aqua tick chunk, the contract layout
@@ -125,10 +125,14 @@ function isBandCovered(contractId, state, band) {
  * @param {{layout: string, tick: number, spacing: number, liquidity: bigint, sqrtPriceX96: bigint}} state - pool state of the same read
  * @param {{keys: string[], entries: Map<string, string>, spacings: number, maxPercent: number}} band - requested keys, the answered entries (LedgerEntryData XDR by key), band width in tick spacings and its limit in percent
  * @returns {{status: 'ok', amount0: bigint, amount1: bigint, lowerTick: number, upperTick: number, ranges: Array<[number, bigint, bigint, bigint]>}|{status: 'uncovered'}|{status: 'inconsistent'}}
+ * `inconsistent`: the price is not inside its tick, a tick entry cannot be read, or the liquidity would turn negative
  */
 function computeBand(contractId, state, band) {
     if (!isBandCovered(contractId, state, band))
         return {status: 'uncovered'}
+    //the count starts at the price inside the tick range that the tick names: the two must agree
+    if (!isPriceInsideTick(state.tick, state.sqrtPriceX96))
+        return {status: 'inconsistent'}
     const crossing = bandCrossingTicks(state.tick, state.spacing, band.spacings)
     const keyOf = new Map(crossing.map(t => [t, tickKey(contractId, state.layout, t, state.spacing)]))
     //a requested key that is absent from the answer is net 0; an entry is used whatever its TTL

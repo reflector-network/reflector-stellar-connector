@@ -6,7 +6,8 @@ const {
     activeRangeLower,
     bandCrossingTicks,
     bandAmounts,
-    limitTicks
+    limitTicks,
+    isPriceInsideTick
 } = require('../src/pools/concentrated/band')
 
 const sq = getSqrtRatioAtTick
@@ -57,6 +58,16 @@ describe('concentrated band', () => {
                 warn.mockRestore()
             }
         })
+    })
+
+    test('isPriceInsideTick: both bounds count as inside', () => {
+        expect(isPriceInsideTick(-646, sq(-646))).toBe(true)
+        expect(isPriceInsideTick(-646, sq(-645))).toBe(true)
+        expect(isPriceInsideTick(-646, sq(-646) - 1n)).toBe(false)
+        expect(isPriceInsideTick(-646, sq(-645) + 1n)).toBe(false)
+        //the highest tick has no tick above it: only the lower bound applies
+        expect(isPriceInsideTick(MAX_TICK, sq(MAX_TICK))).toBe(true)
+        expect(isPriceInsideTick(MAX_TICK, sq(MAX_TICK) - 1n)).toBe(false)
     })
 
     test('limitTicks gives the last tick inside the percent, up and down', () => {

@@ -109,6 +109,20 @@ function limitTicks(maxPercent) {
 }
 
 /**
+ * Whether a square-root price lies inside a tick: from the price of the tick to the price of the next tick, both
+ * included. A pool whose price moved down onto a tick stores the tick below it with the price of that tick, which is
+ * the upper bound here. The highest tick has no tick above it, so only its lower bound applies
+ * @param {number} tick - tick
+ * @param {bigint} sqrtPriceX96 - square-root price, Q64.96
+ * @returns {boolean}
+ */
+function isPriceInsideTick(tick, sqrtPriceX96) {
+    if (sqrtPriceX96 < getSqrtRatioAtTick(tick))
+        return false
+    return tick >= MAX_TICK || sqrtPriceX96 <= getSqrtRatioAtTick(tick + 1)
+}
+
+/**
  * Lower tick of the active range: the tick rounded toward minus infinity to a multiple of the spacing
  * @param {number} tick - current pool tick
  * @param {number} spacing - tick spacing
@@ -222,5 +236,6 @@ module.exports = {
     activeRangeLower,
     bandCrossingTicks,
     bandAmounts,
-    limitTicks
+    limitTicks,
+    isPriceInsideTick
 }

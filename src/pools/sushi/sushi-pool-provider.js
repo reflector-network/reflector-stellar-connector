@@ -122,7 +122,7 @@ class SushiPoolProvider extends PoolProviderBase {
      * @param {Map<string, {decimals: number}>} tokenMeta - Metadata for tokens to aggregate pools data for
      * @param {number} lastModifiedLedger - pool's last-modified ledger seq
      * @param {number} [periodTimestamp] - period the snapshot is priced for, in seconds; unused by this provider
-     * @param {object} [band] - {keys, bandTick, entries, servedLedger, spacings}: the band read of the same ledger, if any
+     * @param {object} [band] - {keys, bandTick, entries, servedLedger, spacings, maxPercent}: the band read of the same ledger, if any
      * @return {{reserves: BigInt[], tokens: string[]}|null} - pool volumes and tokens or null if the pool is invalid or its band is not usable
      */
     processPoolInstance(poolInstance, contractId, network, tokenMeta, lastModifiedLedger, periodTimestamp, band) {

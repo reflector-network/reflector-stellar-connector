@@ -168,7 +168,7 @@ class StellarProvider {
      * @param {number} options.count - number of periods
      * @param {string} [options.simSource] - account ID for simulateTransaction
      * @param {string[]} [options.crossAssets] - cross-price assets
-     * @param {{poolGuards: {minBaseVolume: number}, concentratedBand: {spacings: number, margin: number}, sources: Object.<string, object>}} [options.options] - caller options; this connector reads `poolGuards`, `concentratedBand` (band of the concentrated pools, defaults `{spacings: 8, margin: 1}`) and `sources` (the data source's providers block)
+     * @param {{poolGuards: {minBaseVolume: number}, concentratedBand: {spacings: number, margin: number, maxPercent: number}, sources: Object.<string, object>}} [options.options] - caller options; this connector reads `poolGuards`, `concentratedBand` (band of the concentrated pools, defaults `{spacings: 8, margin: 1, maxPercent: 3}`) and `sources` (the data source's providers block)
      * @return {Array<Array<Array<{volume: BigInt, quoteVolume: BigInt, ts: number}>>>}
      */
     async getPriceData({baseAsset, assets, from, period, count, simSource, crossAssets, options}) {
@@ -181,7 +181,7 @@ class StellarProvider {
         }
         //the pool liquidity floor; overriding it on one node only removes that node from the cluster majority
         const guards = resolvePoolGuards(options?.poolGuards)
-        //the band of the concentrated pools; every node must run the same `spacings`; `margin` may differ between nodes
+        //the band of the concentrated pools; every node must run the same `spacings` and `maxPercent`; `margin` may differ between nodes
         const bandSettings = resolveBandSettings(options?.concentratedBand)
         //load pool contracts for the specified assets, from the providers the data source enables
         const {contracts, validPairs} = await discoverPools(baseAsset, assets, this.network, crossAssets, options?.sources)

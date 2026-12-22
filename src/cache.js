@@ -158,7 +158,7 @@ class TxCache {
     __plainPools = new Set()
     /**
      * Width of the band of the concentrated pools, set by updateCache and read by the next tick
-     * @type {{spacings: number, margin: number}}
+     * @type {{spacings: number, margin: number, maxPercent: number}}
      */
     bandSettings = DEFAULT_BAND_SETTINGS
     /**
@@ -396,7 +396,7 @@ class TxCache {
      * @param {Map<string, PoolProviderBase>} poolContracts - List of pool contracts to fetch with their providers
      * @param {Set<string>} [validPairs] - pairs whose pools discovery tried (poolPairKey); none when omitted
      * @param {string} [discoveryKey] - the base asset the discovery was made for
-     * @param {{spacings: number, margin: number}} [bandSettings] - width of the band of the concentrated pools
+     * @param {{spacings: number, margin: number, maxPercent: number}} [bandSettings] - width of the band of the concentrated pools
      * @return {Promise<void>}
      */
     async updateCache(period, limit, poolContracts, validPairs = new Set(), discoveryKey = '', bandSettings = DEFAULT_BAND_SETTINGS) {

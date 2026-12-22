@@ -5,7 +5,8 @@ const {
     resolveBandSettings,
     activeRangeLower,
     bandCrossingTicks,
-    bandAmounts
+    bandAmounts,
+    limitTicks
 } = require('../src/pools/concentrated/band')
 
 const sq = getSqrtRatioAtTick
@@ -25,11 +26,19 @@ describe('concentrated band', () => {
 
     describe('resolveBandSettings', () => {
         test('defaults and overrides', () => {
-            expect(DEFAULT_BAND_SETTINGS).toEqual({spacings: 8, margin: 1})
-            expect(resolveBandSettings(undefined)).toEqual({spacings: 8, margin: 1})
-            expect(resolveBandSettings({})).toEqual({spacings: 8, margin: 1})
-            expect(resolveBandSettings({spacings: 20})).toEqual({spacings: 20, margin: 1})
-            expect(resolveBandSettings({spacings: 96, margin: 3})).toEqual({spacings: 96, margin: 3})
+            expect(DEFAULT_BAND_SETTINGS).toEqual({spacings: 8, margin: 1, maxPercent: 3})
+            expect(resolveBandSettings(undefined)).toEqual({spacings: 8, margin: 1, maxPercent: 3})
+            expect(resolveBandSettings({})).toEqual({spacings: 8, margin: 1, maxPercent: 3})
+            expect(resolveBandSettings({spacings: 20})).toEqual({spacings: 20, margin: 1, maxPercent: 3})
+            expect(resolveBandSettings({spacings: 96, margin: 3})).toEqual({spacings: 96, margin: 3, maxPercent: 3})
+        })
+
+        test('maxPercent: default, override, bad values', () => {
+            expect(resolveBandSettings({maxPercent: 2.5})).toEqual({spacings: 8, margin: 1, maxPercent: 2.5})
+            expect(resolveBandSettings({maxPercent: 50})).toEqual({spacings: 8, margin: 1, maxPercent: 50})
+            expect(resolveBandSettings({maxPercent: undefined})).toEqual({spacings: 8, margin: 1, maxPercent: 3})
+            for (const bad of [0, -1, 50.01, 1.234, '3', NaN, Infinity, null])
+                expect(() => resolveBandSettings({maxPercent: bad})).toThrow('Invalid concentrated band value for maxPercent')
         })
 
         test('out of range values throw', () => {
@@ -42,12 +51,24 @@ describe('concentrated band', () => {
         test('an unknown key is warned about once and ignored', () => {
             const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
             try {
-                expect(resolveBandSettings({foo: 1})).toEqual({spacings: 8, margin: 1})
+                expect(resolveBandSettings({foo: 1})).toEqual({spacings: 8, margin: 1, maxPercent: 3})
                 expect(warn).toHaveBeenCalledTimes(1)
             } finally {
                 warn.mockRestore()
             }
         })
+    })
+
+    test('limitTicks gives the last tick inside the percent, up and down', () => {
+        expect(limitTicks(3)).toEqual({up: 295, down: 304})
+        expect(limitTicks(1)).toEqual({up: 99, down: 100})
+        expect(limitTicks(2)).toEqual({up: 198, down: 202})
+        expect(limitTicks(2.5)).toEqual({up: 246, down: 253})
+        expect(limitTicks(5)).toEqual({up: 487, down: 512})
+        expect(limitTicks(10)).toEqual({up: 953, down: 1053})
+        expect(limitTicks(0.5)).toEqual({up: 49, down: 50})
+        expect(limitTicks(0.01)).toEqual({up: 0, down: 1})
+        expect(limitTicks(50)).toEqual({up: 4054, down: 6931})
     })
 
     describe('bandAmounts', () => {

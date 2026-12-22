@@ -626,7 +626,7 @@ describe('TxCache pool snapshots', () => {
         const [first, second] = takePoolSnapshot.mock.calls.map(call => call[0])
         expect(first.plainPools).toBeInstanceOf(Set)
         expect(second.plainPools).toBe(first.plainPools)
-        expect(first.bandSettings).toEqual({spacings: 8, margin: 1})
+        expect(first.bandSettings).toEqual({spacings: 8, margin: 1, maxPercent: 3})
         takePoolSnapshot.mockReset()
     })
 
@@ -636,7 +636,7 @@ describe('TxCache pool snapshots', () => {
         await c.updateCache(60, 1, new Map(), new Set(), '', {spacings: 2, margin: 1})
         expect(c.bandSettings).toEqual({spacings: 2, margin: 1})
         await c.updateCache(60, 1, new Map(), new Set(), '')
-        expect(c.bandSettings).toEqual({spacings: 8, margin: 1})
+        expect(c.bandSettings).toEqual({spacings: 8, margin: 1, maxPercent: 3})
     })
 
     test('a staged band reaches the provider as its seventh argument; a concentrated pool the provider returns null for is left out beside a classic one', () => {

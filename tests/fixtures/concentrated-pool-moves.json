@@ -1,0 +1,744 @@
+{
+ "about": "State of concentrated pools on pubnet and what each pool contract answers for a move of its price to a target tick (read-only simulation). counted: the tokens between the price and the target tick by the tick math; poolAnswer: the tokens the contract says it pays out. liquidityNet: [tick, change of the liquidity when the price crosses the tick upward].",
+ "takenAt": "2026-12-22T17:23:30.115Z",
+ "rpc": "https://mainnet.sorobanrpc.com",
+ "percent": 3,
+ "limitTicks": {
+  "up": 295,
+  "down": 304
+ },
+ "pools": [
+  {
+   "pool": "CDTSE6RLRI7ZO25JSER6E4SQR4PHJJNONEGS5HDJ3Y6LAKECRZKYN5CA",
+   "kind": "Aqua",
+   "spacing": 60,
+   "tick": -646,
+   "sqrtPriceX96": "76712855497715235299327214447",
+   "liquidity": "10126806627448",
+   "liquidityNet": [
+    [
+     -1860,
+     "1639075358"
+    ],
+    [
+     -1680,
+     "38163309350"
+    ],
+    [
+     -1440,
+     "35331093184"
+    ],
+    [
+     -1080,
+     "365507300172"
+    ],
+    [
+     -1020,
+     "1359434398089"
+    ],
+    [
+     -960,
+     "10032955398603"
+    ],
+    [
+     -840,
+     "7079509517576"
+    ],
+    [
+     -780,
+     "-8101893921585"
+    ],
+    [
+     -720,
+     "2653663866108"
+    ],
+    [
+     -660,
+     "-6157682092461"
+    ],
+    [
+     -600,
+     "-4101819149409"
+    ],
+    [
+     -540,
+     "-3349629370196"
+    ],
+    [
+     -480,
+     "-2716768583"
+    ],
+    [
+     60,
+     "-787606731"
+    ],
+    [
+     300,
+     "-1885546842"
+    ],
+    [
+     540,
+     "-59468601782"
+    ]
+   ],
+   "stateOfLedger": 66127448,
+   "readAtLedger": 66133755,
+   "clean": true,
+   "cases": [
+    {
+     "label": "up to the limit",
+     "targetTick": -351,
+     "tokenOut": "token0",
+     "counted": "68081329697",
+     "poolAnswer": "68081329691"
+    },
+    {
+     "label": "down to the limit",
+     "targetTick": -950,
+     "tokenOut": "token1",
+     "counted": "233461858870",
+     "poolAnswer": "233461858865"
+    },
+    {
+     "label": "up to the border a + 9s (band today)",
+     "targetTick": -120,
+     "tokenOut": "token0",
+     "counted": "99314561729",
+     "poolAnswer": "99314561725"
+    },
+    {
+     "label": "down to the border a - 8s (band today)",
+     "targetTick": -1140,
+     "tokenOut": "token1",
+     "counted": "271135550273",
+     "poolAnswer": "271135550263"
+    }
+   ]
+  },
+  {
+   "pool": "CA4HTZNY2RBZWEQE5GBMNREZMFRPAZSVJ6OGPC7T3VM7NHRJYFAVID2S",
+   "kind": "Aqua",
+   "spacing": 60,
+   "tick": 64114,
+   "sqrtPriceX96": "1954560819715050835103386608318",
+   "liquidity": "18066873662560817",
+   "liquidityNet": [
+    [
+     62460,
+     "1123838271691"
+    ],
+    [
+     62520,
+     "421282378105319"
+    ],
+    [
+     62640,
+     "52473319776158"
+    ],
+    [
+     62700,
+     "34307932692005"
+    ],
+    [
+     62760,
+     "-52473319776158"
+    ],
+    [
+     62820,
+     "-8726578630"
+    ],
+    [
+     62940,
+     "5446709062373"
+    ],
+    [
+     63120,
+     "2393135307468"
+    ],
+    [
+     63240,
+     "-13849248236178"
+    ],
+    [
+     63300,
+     "375838991097504"
+    ],
+    [
+     63360,
+     "66404527258507"
+    ],
+    [
+     63420,
+     "712905952169"
+    ],
+    [
+     63480,
+     "530004449443443"
+    ],
+    [
+     63540,
+     "23591521192836"
+    ],
+    [
+     63600,
+     "102741406795899"
+    ],
+    [
+     63660,
+     "8800351077226"
+    ],
+    [
+     63720,
+     "996172068774"
+    ],
+    [
+     63780,
+     "7880725677623"
+    ],
+    [
+     63840,
+     "-543566770807"
+    ],
+    [
+     63900,
+     "1202815534048232"
+    ],
+    [
+     63960,
+     "208276244524991"
+    ],
+    [
+     64020,
+     "68684524706768"
+    ],
+    [
+     64080,
+     "14310798027962734"
+    ],
+    [
+     64140,
+     "-10304792589127264"
+    ],
+    [
+     64200,
+     "-3688210707503326"
+    ],
+    [
+     64260,
+     "-624259907379651"
+    ],
+    [
+     64320,
+     "-2507483955138"
+    ],
+    [
+     64380,
+     "-1171743014123911"
+    ],
+    [
+     64440,
+     "-679165116974490"
+    ],
+    [
+     64500,
+     "-379261745947064"
+    ],
+    [
+     64560,
+     "-245990823053600"
+    ],
+    [
+     64620,
+     "-91778038740623"
+    ],
+    [
+     64680,
+     "-509574238446"
+    ],
+    [
+     64740,
+     "-378232126404972"
+    ],
+    [
+     64860,
+     "-22474051874588"
+    ],
+    [
+     64920,
+     "-14504753061106"
+    ],
+    [
+     64980,
+     "-398803647447"
+    ]
+   ],
+   "stateOfLedger": 66133752,
+   "readAtLedger": 66133755,
+   "clean": true,
+   "cases": [
+    {
+     "label": "up to the limit",
+     "targetTick": 64409,
+     "tokenOut": "token0",
+     "counted": "3311115933286",
+     "poolAnswer": "3311115933286"
+    },
+    {
+     "label": "down to the limit",
+     "targetTick": 63810,
+     "tokenOut": "token1",
+     "counted": "1831757692898428",
+     "poolAnswer": "1831757692893654"
+    },
+    {
+     "label": "up to the border a + 9s (band today)",
+     "targetTick": 64620,
+     "tokenOut": "token0",
+     "counted": "3902787527696",
+     "poolAnswer": "3902787527696"
+    },
+    {
+     "label": "down to the border a - 8s (band today)",
+     "targetTick": 63600,
+     "tokenOut": "token1",
+     "counted": "2407054937968809",
+     "poolAnswer": "2407054937962368"
+    }
+   ]
+  },
+  {
+   "pool": "CBRUQ7I6C6OGHMDYWD6XQUZFB6KJ3LLPNE34EPKSPFZ2YMBJ2GIWYYZ7",
+   "kind": "Aqua",
+   "spacing": 60,
+   "tick": -86102,
+   "sqrtPriceX96": "1069793041576385961737535757",
+   "liquidity": "114035535572708",
+   "liquidityNet": [
+    [
+     -87360,
+     "30897647011160"
+    ],
+    [
+     -87300,
+     "142688655896"
+    ],
+    [
+     -87180,
+     "67265559776"
+    ],
+    [
+     -87120,
+     "807416993"
+    ],
+    [
+     -86940,
+     "1673836796176"
+    ],
+    [
+     -86880,
+     "4030080949"
+    ],
+    [
+     -86760,
+     "6379711891853"
+    ],
+    [
+     -86700,
+     "1682384671"
+    ],
+    [
+     -86640,
+     "4255389540924"
+    ],
+    [
+     -86580,
+     "47068241497360"
+    ],
+    [
+     -86400,
+     "12091154606340"
+    ],
+    [
+     -86280,
+     "146502621"
+    ],
+    [
+     -86220,
+     "258003443060"
+    ],
+    [
+     -86160,
+     "4689647241253"
+    ],
+    [
+     -86100,
+     "32431366"
+    ],
+    [
+     -86040,
+     "-3895408513486"
+    ],
+    [
+     -85980,
+     "25030040332"
+    ],
+    [
+     -85920,
+     "-706876224488"
+    ],
+    [
+     -85860,
+     "8817892476"
+    ],
+    [
+     -85800,
+     "106294285994"
+    ],
+    [
+     -85740,
+     "148103066689"
+    ],
+    [
+     -85680,
+     "2703491132343"
+    ],
+    [
+     -85620,
+     "3997230779817"
+    ],
+    [
+     -85560,
+     "27638372441"
+    ],
+    [
+     -85500,
+     "43517486565"
+    ],
+    [
+     -85380,
+     "-2703491132343"
+    ],
+    [
+     -85140,
+     "-5371539381654"
+    ],
+    [
+     -85080,
+     "2215652654209"
+    ],
+    [
+     -84960,
+     "10208478249892"
+    ],
+    [
+     -84840,
+     "310448081886"
+    ],
+    [
+     -84540,
+     "-47066751800284"
+    ]
+   ],
+   "stateOfLedger": 66133145,
+   "readAtLedger": 66133756,
+   "clean": true,
+   "cases": [
+    {
+     "label": "up to the limit",
+     "targetTick": -85807,
+     "tokenOut": "token0",
+     "counted": "119892605044480",
+     "poolAnswer": "119892605005951"
+    },
+    {
+     "label": "down to the limit",
+     "targetTick": -86406,
+     "tokenOut": "token1",
+     "counted": "22402019084",
+     "poolAnswer": "22402019084"
+    },
+    {
+     "label": "up to the border a + 9s (band today)",
+     "targetTick": -85620,
+     "tokenOut": "token0",
+     "counted": "194954515708644",
+     "poolAnswer": "194954515649751"
+    },
+    {
+     "label": "down to the border a - 8s (band today)",
+     "targetTick": -86640,
+     "tokenOut": "token1",
+     "counted": "35546864818",
+     "poolAnswer": "35546864818"
+    }
+   ]
+  },
+  {
+   "pool": "CBBMQBNHB2FYVZYV7VNHOJHUMTFJLR4PUMRVQYNW6RHIKZO2NQMIBUCV",
+   "kind": "Aqua",
+   "spacing": 20,
+   "tick": -22028,
+   "sqrtPriceX96": "26338346800620879421782040277",
+   "liquidity": "53904149190806",
+   "liquidityNet": [
+    [
+     -22720,
+     "95038269675"
+    ],
+    [
+     -22560,
+     "268473698041"
+    ],
+    [
+     -22500,
+     "9323563133"
+    ],
+    [
+     -22420,
+     "7543787870"
+    ],
+    [
+     -22380,
+     "15709244786"
+    ],
+    [
+     -22340,
+     "776102121"
+    ],
+    [
+     -22320,
+     "9542003736"
+    ],
+    [
+     -22300,
+     "11016723959"
+    ],
+    [
+     -22280,
+     "1683941915"
+    ],
+    [
+     -22260,
+     "143289203543"
+    ],
+    [
+     -22200,
+     "15290199197"
+    ],
+    [
+     -22080,
+     "3683768762"
+    ],
+    [
+     -22060,
+     "27525594558"
+    ],
+    [
+     -22000,
+     "152620929597276"
+    ],
+    [
+     -21960,
+     "-152613454298090"
+    ],
+    [
+     -21880,
+     "23911740265087"
+    ],
+    [
+     -21840,
+     "287314316"
+    ],
+    [
+     -21540,
+     "39049479932"
+    ]
+   ],
+   "stateOfLedger": 66133752,
+   "readAtLedger": 66133757,
+   "clean": true,
+   "cases": [
+    {
+     "label": "up to the limit",
+     "targetTick": -21733,
+     "tokenOut": "token0",
+     "counted": "3806875268488",
+     "poolAnswer": "3806875268395"
+    },
+    {
+     "label": "down to the limit",
+     "targetTick": -22332,
+     "tokenOut": "token1",
+     "counted": "270645566914",
+     "poolAnswer": "270645566917"
+    },
+    {
+     "label": "up to the border a + 9s (band today)",
+     "targetTick": -21860,
+     "tokenOut": "token0",
+     "counted": "2337457066443",
+     "poolAnswer": "2337457066387"
+    },
+    {
+     "label": "down to the border a - 8s (band today)",
+     "targetTick": -22200,
+     "tokenOut": "token1",
+     "counted": "154063719563",
+     "poolAnswer": "154063719565"
+    }
+   ]
+  },
+  {
+   "pool": "CCR2CH4GQVCZHG7CHFVMNANCK45CU5DVKXZIIITDZQAU3CEJZ7RQH2MQ",
+   "kind": "SushiSwap",
+   "spacing": 60,
+   "tick": -22017,
+   "sqrtPriceX96": "26352471755976232562250138577",
+   "liquidity": "22083209096577",
+   "liquidityNet": [
+    [
+     -21300,
+     "280315930"
+    ]
+   ],
+   "stateOfLedger": 66133144,
+   "readAtLedger": 66133758,
+   "clean": true,
+   "cases": [
+    {
+     "label": "up to the limit",
+     "targetTick": -21722,
+     "tokenOut": "token0",
+     "counted": "970407848104",
+     "poolAnswer": "970407848106"
+    },
+    {
+     "label": "down to the limit",
+     "targetTick": -22321,
+     "tokenOut": "token1",
+     "counted": "110979795589",
+     "poolAnswer": "110979795592"
+    },
+    {
+     "label": "up to the border a + 9s (band today)",
+     "targetTick": -21480,
+     "tokenOut": "token0",
+     "counted": "1757208650196",
+     "poolAnswer": "1757208650200"
+    },
+    {
+     "label": "down to the border a - 8s (band today)",
+     "targetTick": -22500,
+     "tokenOut": "token1",
+     "counted": "175434031067",
+     "poolAnswer": "175434031071"
+    }
+   ]
+  },
+  {
+   "pool": "CBVHBZSZOS6KRDJ4D44FU2YLIENOVSSLM3UGKW6XQMVIFUAMWIWCVH2U",
+   "kind": "SushiSwap",
+   "spacing": 10,
+   "tick": -9,
+   "sqrtPriceX96": "79194319041591950628325036671",
+   "liquidity": "51127499326196788",
+   "liquidityNet": [
+    [
+     -100,
+     "300776631846"
+    ],
+    [
+     -10,
+     "51127198549564942"
+    ],
+    [
+     0,
+     "383504022119"
+    ],
+    [
+     10,
+     "-51127582053587061"
+    ],
+    [
+     100,
+     "-300776631846"
+    ]
+   ],
+   "stateOfLedger": 66026574,
+   "readAtLedger": 66133759,
+   "clean": true,
+   "cases": [
+    {
+     "label": "up to the limit",
+     "targetTick": 286,
+     "tokenOut": "token0",
+     "counted": "47406818817096",
+     "poolAnswer": "47406818817099"
+    },
+    {
+     "label": "down to the limit",
+     "targetTick": -313,
+     "tokenOut": "token1",
+     "counted": "3717570159795",
+     "poolAnswer": "3717570159798"
+    },
+    {
+     "label": "up to the border a + 9s (band today)",
+     "targetTick": 80,
+     "tokenOut": "token0",
+     "counted": "47406519405809",
+     "poolAnswer": "47406519405812"
+    },
+    {
+     "label": "down to the border a - 8s (band today)",
+     "targetTick": -90,
+     "tokenOut": "token1",
+     "counted": "3717420491576",
+     "poolAnswer": "3717420491579"
+    }
+   ]
+  },
+  {
+   "pool": "CC22BLZAFTS7M6Z25HOMKDLV65PBP5CIHFER2OTZB5IRNL3YBWDXKDFF",
+   "kind": "SushiSwap",
+   "spacing": 10,
+   "tick": -7,
+   "sqrtPriceX96": "79202990512761440180393222297",
+   "liquidity": "38286314908910",
+   "liquidityNet": [],
+   "stateOfLedger": 66133585,
+   "readAtLedger": 66133760,
+   "clean": true,
+   "cases": [
+    {
+     "label": "up to the limit",
+     "targetTick": 288,
+     "tokenOut": "token0",
+     "counted": "559513239625",
+     "poolAnswer": "559513239643"
+    },
+    {
+     "label": "down to the limit",
+     "targetTick": -311,
+     "tokenOut": "token1",
+     "counted": "578553778049",
+     "poolAnswer": "578553778067"
+    },
+    {
+     "label": "up to the border a + 9s (band today)",
+     "targetTick": 80,
+     "tokenOut": "token0",
+     "counted": "164999765901",
+     "poolAnswer": "164999765905"
+    },
+    {
+     "label": "down to the border a - 8s (band today)",
+     "targetTick": -90,
+     "tokenOut": "token1",
+     "counted": "159728624762",
+     "poolAnswer": "159728624766"
+    }
+   ]
+  }
+ ]
+}

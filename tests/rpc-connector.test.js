@@ -85,6 +85,15 @@ describe('RpcConnector.loadPoolSnapshot with tick entries', () => {
         invokeRpcMethod.mockReset()
     })
 
+    it('the band data of a pool keeps maxPercent', async () => {
+        const [pool, other] = poolIds(2)
+        serve([500])
+        const result = await connector.loadPoolSnapshot([pool, other], new Map([[pool, {...bandOf(pool, 4), maxPercent: 3}]]))
+        expect(result.instances.get(pool).band).toMatchObject({bandTick: 10, spacings: 5, maxPercent: 3})
+        //a pool read without band keys is not counted by a band: its band data does not change
+        expect(result.instances.get(other).band).toEqual({keys: [], bandTick: null, spacings: 8, entries: new Map(), servedLedger: 500})
+    })
+
     it('keeps the keys of a pool in one request and sends the requests in parallel', async () => {
         const pools = poolIds(95)
         const bandKeys = new Map(pools.slice(0, 21).map(p => [p, bandOf(p, 8)]))

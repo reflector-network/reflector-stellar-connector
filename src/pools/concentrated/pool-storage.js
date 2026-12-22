@@ -123,7 +123,7 @@ function isBandCovered(contractId, state, band) {
  * Turn the tick entries of a read into the amounts the pool offers within its band
  * @param {string} contractId - pool contract id
  * @param {{layout: string, tick: number, spacing: number, liquidity: bigint, sqrtPriceX96: bigint}} state - pool state of the same read
- * @param {{keys: string[], entries: Map<string, string>, spacings: number}} band - requested keys, the answered entries (LedgerEntryData XDR by key), band width
+ * @param {{keys: string[], entries: Map<string, string>, spacings: number, maxPercent: number}} band - requested keys, the answered entries (LedgerEntryData XDR by key), band width in tick spacings and its limit in percent
  * @returns {{status: 'ok', amount0: bigint, amount1: bigint, lowerTick: number, upperTick: number, ranges: Array<[number, bigint, bigint, bigint]>}|{status: 'uncovered'}|{status: 'inconsistent'}}
  */
 function computeBand(contractId, state, band) {
@@ -164,7 +164,8 @@ function computeBand(contractId, state, band) {
         spacing: state.spacing,
         liquidity: state.liquidity,
         nets,
-        spacings: band.spacings
+        spacings: band.spacings,
+        maxPercent: band.maxPercent
     })
     if (!amounts)
         return {status: 'inconsistent'}
@@ -175,7 +176,7 @@ function computeBand(contractId, state, band) {
  * Reserves a concentrated pool offers within its band, restated at the target precision
  * @param {string} contractId - pool contract id
  * @param {string} instanceXdr - contract instance entry in base64 XDR
- * @param {object} [band] - {keys, bandTick, entries, servedLedger, spacings}: the band read of the same ledger, if any
+ * @param {object} [band] - {keys, bandTick, entries, servedLedger, spacings, maxPercent}: the band read of the same ledger, if any
  * @param {number[]} digits - decimals of token0 and token1
  * @returns {object|null} {reserves, tick, spacing, activeLiquidity, lowerTick, upperTick, amounts, bandTick, tickEntries, ranges}, where `tickEntries` is {requested, found} and `ranges`, for the log, is [lower tick, liquidity, token0, token1] of each tick range, the last three as decimal strings; null when the pool is not concentrated, the band is not covered or not consistent, or a side of it is empty
  */

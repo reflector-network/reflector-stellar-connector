@@ -84,9 +84,9 @@ function readState(contract, instance) {
  * @param {RpcConnector} rpcConnector - RPC connector
  * @param {string[]} contracts - pools to read
  * @param {Set<string>} plainPools - pools known not to be concentrated
- * @param {{spacings: number, margin: number}} bandSettings - band settings
+ * @param {{spacings: number, margin: number, maxPercent: number}} bandSettings - band settings
  * @param {{deadline: number}} options - time, ms, at which the requests end at the latest
- * @return {Promise<Map<string, {keys: string[], bandTick: number, spacings: number}>>} band keys by pool; a pool whose tick was not answered has none
+ * @return {Promise<Map<string, {keys: string[], bandTick: number, spacings: number, maxPercent: number}>>} band keys by pool, with the settings the band is counted with; a pool whose tick was not answered has none
  */
 async function loadBandKeys(rpcConnector, contracts, plainPools, bandSettings, options) {
     const bandKeys = new Map()
@@ -102,7 +102,8 @@ async function loadBandKeys(rpcConnector, contracts, plainPools, bandSettings, o
             bandKeys.set(contract, {
                 keys: getBandKeys(contract, state.layout, state.tick, state.spacing, bandSettings),
                 bandTick: state.tick,
-                spacings: bandSettings.spacings
+                spacings: bandSettings.spacings,
+                maxPercent: bandSettings.maxPercent
             })
     }
     return bandKeys
@@ -146,7 +147,7 @@ function findUncovered(instances, plainPools) {
  * @param {function(): number} [options.now] - clock, ms
  * @param {function(number): Promise<void>} [options.wait] - waits between polls
  * @param {Set<string>} [options.plainPools] - pools known not to be concentrated, which are not asked for their tick; updated by every read. It only saves traffic: a pool wrongly in it is read again with its ticks
- * @param {{spacings: number, margin: number}} [options.bandSettings] - width of the band to read
+ * @param {{spacings: number, margin: number, maxPercent: number}} [options.bandSettings] - width of the band to read and to count
  * @return {Promise<object>} snapshot or failure
  */
 async function takePoolSnapshot({

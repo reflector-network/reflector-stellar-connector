@@ -255,6 +255,17 @@ describe('takePoolSnapshot', () => {
             expect(poolRead[2]).toBe(2)
         })
 
+        test('the band keys of a pool carry the limit of the settings', async () => {
+            readConcentratedState.mockReset()
+            readConcentratedState.mockImplementation(() => ({layout: 'sushi', tick: 125, spacing: 10, liquidity: 1n, sqrtPriceX96: 1n}))
+            const rpc = scriptedRpc([info(101, -8), info(102, 2)])
+            rpc.loadPoolSnapshot = jest.fn((contracts, bands) => Promise.resolve({servedLedger: 101, droppedPools: 0,
+                instances: new Map([[poolA, {xdr: 'x', band: bands.get(poolA)}]])}))
+            await run(rpc, {contracts: [poolA], bandSettings: {spacings: 8, margin: 1, maxPercent: 3}})
+            const [, poolRead] = rpc.loadPoolSnapshot.mock.calls
+            expect(poolRead[1].get(poolA)).toMatchObject({bandTick: 125, spacings: 8, maxPercent: 3})
+        })
+
         test('a malformed instance gets no band keys and does not stop the others', async () => {
             readConcentratedState.mockReset()
             readConcentratedState.mockImplementation(x => {

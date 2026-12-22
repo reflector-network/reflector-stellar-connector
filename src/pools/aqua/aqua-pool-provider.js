@@ -257,7 +257,7 @@ class AquaPoolProvider extends PoolProviderBase {
      * @param {Map<string, {decimals: number}>} tokenMeta - Metadata for tokens to aggregate pools data for
      * @param {number} lastModifiedLedger - pool's last-modified ledger seq
      * @param {number} periodTimestamp - period the snapshot is priced for, in seconds
-     * @param {object} [band] - {keys, bandTick, entries, servedLedger, spacings}: the band read of the same ledger, if any; used by concentrated pools only
+     * @param {object} [band] - {keys, bandTick, entries, servedLedger, spacings, maxPercent}: the band read of the same ledger, if any; used by concentrated pools only
      * @return {{reserves: BigInt[], tokens: string[]}|null} - pool reserves and tokens or null if the pool is invalid or its band is not usable
      */
     processPoolInstance(poolInstance, contractId, network, tokenMeta, lastModifiedLedger, periodTimestamp, band) {

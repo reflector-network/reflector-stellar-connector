@@ -124,6 +124,13 @@ describe('computeBand', () => {
         }
     })
 
+    test('the limit of the band data ends the count', () => {
+        const limited = computeBand(FIXTURE_POOL, sushiState(bandTick), {...sushiBand(), maxPercent: 3})
+        expect([limited.lowerTick, limited.upperTick]).toEqual([bandTick - 304, bandTick + 295])
+        const unlimited = computeBand(FIXTURE_POOL, sushiState(bandTick), sushiBand())
+        expect([unlimited.lowerTick, unlimited.upperTick]).toEqual([keptA - 8 * 60, keptA + 9 * 60])
+    })
+
     test('another spacing is uncovered', () => {
         const state = {...sushiState(keptA), spacing: 30}
         expect(computeBand(FIXTURE_POOL, state, sushiBand()).status).toBe('uncovered')

@@ -153,10 +153,10 @@ class RpcConnector {
      * pool-list order into requests of at most 200 keys, and the requests are sent in parallel. The ledger request 1 was
      * served at is the expected ledger: a request served at another ledger is dropped with its pools
      * @param {string[]} contracts - pool contract IDs, or classic liquidity pool IDs (hex)
-     * @param {Map<string, {keys: string[], bandTick: number, spacings: number}>} [bandKeys] - tick entry keys to read with the instance of a concentrated pool, by pool
+     * @param {Map<string, {keys: string[], bandTick: number, spacings: number, maxPercent: number}>} [bandKeys] - tick entry keys to read with the instance of a concentrated pool, by pool, with the settings of its band
      * @param {number} [spacings] - band width the pools without band keys are read for
      * @param {{deadline: number}} [options] - time, ms, at which the requests end at the latest
-     * @return {Promise<{instances: Map<string, object>, servedLedger: number, droppedPools: number}|null>} the pools' entries (a pool with no entry is omitted; every entry has `band`: {keys, bandTick, spacings, entries, servedLedger}, with no keys and `bandTick` null for a pool read without band keys), the ledger they were read at and the number of pools dropped for being served at another ledger; null when a request failed or request 1 has no usable ledger
+     * @return {Promise<{instances: Map<string, object>, servedLedger: number, droppedPools: number}|null>} the pools' entries (a pool with no entry is omitted; every entry has `band`: {keys, bandTick, spacings, maxPercent, entries, servedLedger}, with no keys and `bandTick` null for a pool read without band keys), the ledger they were read at and the number of pools dropped for being served at another ledger; null when a request failed or request 1 has no usable ledger
      */
     async loadPoolSnapshot(contracts, bandKeys = new Map(), spacings = DEFAULT_BAND_SETTINGS.spacings, options = undefined) {
         //a request holds whole pools: the instance key, then the pool's band keys
@@ -218,8 +218,8 @@ class RpcConnector {
                     if (tickEntry)
                         entries.set(key, tickEntry.xdr)
                 }
-                const {keys, bandTick, spacings: bandSpacings} = band
-                instances.set(contract, {...entry, band: {keys, bandTick, spacings: bandSpacings, entries, servedLedger}})
+                const {keys, bandTick, spacings: bandSpacings, maxPercent} = band
+                instances.set(contract, {...entry, band: {keys, bandTick, spacings: bandSpacings, maxPercent, entries, servedLedger}})
             }
         })
         if (droppedPools > 0)

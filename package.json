@@ -1,6 +1,6 @@
 {
   "name": "@reflector/stellar-connector",
-  "version": "4.5.1",
+  "version": "4.6.0",
   "description": "Stellar asset price feed connector for Reflector backend",
   "private": true,
   "author": "team@stellar.expert",

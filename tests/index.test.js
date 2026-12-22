@@ -166,7 +166,7 @@ describe('StellarProvider', () => {
         expect(getPoolContracts).toHaveBeenCalledWith('XLM', [usdcBase, asset], undefined, 'resolved-sources')
         //the pool volumes are read once for the USDC base and once per cross asset
         expect(getPoolVolumes).toHaveBeenCalledTimes(crossAssets.length + 1)
-        expect(getPoolVolumes).toHaveBeenCalledWith(expect.anything(), 'XLM', [usdcBase, asset], undefined, 1000, 1000, 1, {minBaseVolume: 100})
+        expect(getPoolVolumes).toHaveBeenCalledWith(expect.anything(), 'XLM', [usdcBase, asset], undefined, 1000, 1000, 1, {minBaseVolume: 1000})
         expect(getDexVolumes).not.toHaveBeenCalled()
         expect(result).toHaveLength(1)
     })
@@ -372,7 +372,7 @@ describe('StellarProvider', () => {
             1000,
             1000,
             1,
-            {minBaseVolume: 100}
+            {minBaseVolume: 1000}
         )
     })
 

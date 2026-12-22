@@ -38,8 +38,15 @@ describe('resolvePoolGuards', () => {
     beforeEach(() => jest.clearAllMocks())
 
     test('returns the documented default', () => {
-        expect(resolvePoolGuards()).toEqual({minBaseVolume: 100})
+        expect(resolvePoolGuards()).toEqual({minBaseVolume: 1000})
         expect(resolvePoolGuards()).toEqual(defaultPoolGuards)
+    })
+
+    test('with the default floor a pool of 1,000 base units counts and one raw unit less does not', () => {
+        const floor = 1000n * unit
+        const pool = baseVolume => ({poolId: 'p', baseVolume, quoteVolume: floor, price: baseVolume * unit / floor})
+        expect(applyPoolGuards([pool(floor)], resolvePoolGuards()).accepted).toHaveLength(1)
+        expect(applyPoolGuards([pool(floor - 1n)], resolvePoolGuards()).rejected).toEqual([{poolId: 'p', reason: 'below the liquidity floor'}])
     })
 
     test('accepts an integer floor and rejects anything else', () => {
@@ -58,7 +65,8 @@ describe('resolvePoolGuards', () => {
 })
 
 describe('applyPoolGuards', () => {
-    const guards = resolvePoolGuards()
+    //the floor is tested here at 100 units; the default has its own tests above
+    const guards = resolvePoolGuards({minBaseVolume: 100})
 
     test('rejects a pool below the liquidity floor', () => {
         //the yETH pool from collected-logs.json: nine units a side

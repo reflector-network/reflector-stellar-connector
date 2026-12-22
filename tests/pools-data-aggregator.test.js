@@ -70,14 +70,14 @@ describe('PoolsDataAggregator', () => {
         //floor on the base side and one raw unit under MIN_VOLUME on the quote side is accepted by the guard and
         //still adds nothing at all. One raw unit more on the quote side and the whole pool lands
         const below = new PoolsDataAggregator(BASE, [ASSET], NETWORK, 1780009200, resolvePoolGuards())
-        below.processTokenReserves([{poolId: 'thinQuote', tokens: [BASE_TOKEN, ASSET_TOKEN], reserves: [200n * unit, 999999999n]}])
+        below.processTokenReserves([{poolId: 'thinQuote', tokens: [BASE_TOKEN, ASSET_TOKEN], reserves: [2000n * unit, 999999999n]}])
         const applied = console.debug.mock.calls.map(c => c[0]).find(a => a && a.msg === 'Pool volumes applied')
         expect(applied.rejected).toEqual([]) //the floor let it through
         expect(below.volumes[0].volume).toBe(0n) //and it contributed nothing anyway
         expect(below.volumes[0].quoteVolume).toBe(0n)
         const at = new PoolsDataAggregator(BASE, [ASSET], NETWORK, 1780009200, resolvePoolGuards())
-        at.processTokenReserves([{poolId: 'thinQuote', tokens: [BASE_TOKEN, ASSET_TOKEN], reserves: [200n * unit, 1000000000n]}])
-        expect(at.volumes[0].volume).toBe(200n * unit)
+        at.processTokenReserves([{poolId: 'thinQuote', tokens: [BASE_TOKEN, ASSET_TOKEN], reserves: [2000n * unit, 1000000000n]}])
+        expect(at.volumes[0].volume).toBe(2000n * unit)
         expect(at.volumes[0].quoteVolume).toBe(1000000000n)
     })
 

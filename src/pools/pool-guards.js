@@ -9,7 +9,7 @@ const {adjustPrecision} = require('../utils')
  * It is the only pool guard left.
  */
 const defaultPoolGuards = {
-    minBaseVolume: 100
+    minBaseVolume: 1000
 }
 
 /**

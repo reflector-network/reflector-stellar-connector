@@ -53,25 +53,25 @@ describe('getPoolVolumes guard wiring', () => {
         //depth, and one pool a unit of depth short of the floor. All three above the floor are summed by their
         //reserves and none of them is trimmed, so the published pair is the volume-weighted aggregate of the
         //floor survivors and nothing else
-        const cache = createCache([pool('low', 5000, 10000), pool('high', 1000, 500), pool('mid', 300, 300), pool('dust', 99, 198)])
+        const cache = createCache([pool('low', 50000, 100000), pool('high', 10000, 5000), pool('mid', 3000, 3000), pool('dust', 999, 1998)])
         const [period] = getPoolVolumes(cache, BASE, [ASSET], NETWORK, FROM, 60, 1, resolvePoolGuards())
-        expect(period[0].volume).toBe(6300n * unit)
-        expect(period[0].quoteVolume).toBe(10800n * unit)
+        expect(period[0].volume).toBe(63000n * unit)
+        expect(period[0].quoteVolume).toBe(108000n * unit)
         //the sub-floor pool contributes nothing at all: drop it and the pair is unchanged
-        const withoutDust = createCache([pool('low', 5000, 10000), pool('high', 1000, 500), pool('mid', 300, 300)])
+        const withoutDust = createCache([pool('low', 50000, 100000), pool('high', 10000, 5000), pool('mid', 3000, 3000)])
         const [same] = getPoolVolumes(withoutDust, BASE, [ASSET], NETWORK, FROM, 60, 1, resolvePoolGuards())
         expect(same[0].volume).toBe(period[0].volume)
         expect(same[0].quoteVolume).toBe(period[0].quoteVolume)
     })
 
     test('a higher floor from the caller drops a pool the default would count', () => {
-        //the shallow pool is deliberately deeper on the quote side than the raised floor (1 000 quote against a
-        //floor of 500) and shallower on the base side (200), so the raised floor drops it only because the floor
+        //the shallow pool is deliberately deeper on the quote side than the raised floor (6 000 quote against a
+        //floor of 3 000) and shallower on the base side (1 200), so the raised floor drops it only because the floor
         //reads the base side. A floor measuring the quote side would keep it and this expectation would fail
-        const cache = createCache([pool('deep', 5000, 10000), pool('shallow', 200, 1000)])
+        const cache = createCache([pool('deep', 5000, 10000), pool('shallow', 1200, 6000)])
         const [asShipped] = getPoolVolumes(cache, BASE, [ASSET], NETWORK, FROM, 60, 1, resolvePoolGuards())
-        expect(asShipped[0].volume).toBe(5200n * unit)
-        const [raised] = getPoolVolumes(cache, BASE, [ASSET], NETWORK, FROM, 60, 1, resolvePoolGuards({minBaseVolume: 500}))
+        expect(asShipped[0].volume).toBe(6200n * unit)
+        const [raised] = getPoolVolumes(cache, BASE, [ASSET], NETWORK, FROM, 60, 1, resolvePoolGuards({minBaseVolume: 3000}))
         expect(raised[0].volume).toBe(5000n * unit)
     })
 })

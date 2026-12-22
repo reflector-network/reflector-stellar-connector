@@ -40,6 +40,8 @@ describe('StellarProvider', () => {
 
     beforeEach(() => {
         jest.clearAllMocks()
+        //every period has its pool snapshot unless a test says otherwise
+        TxCache.prototype.hasPoolDataForPeriod.mockReturnValue(true)
         provider = new StellarProvider()
         RpcConnector.mockClear()
         TxCache.mockClear()
@@ -389,6 +391,24 @@ describe('StellarProvider', () => {
             count: 1,
             options: {poolGuards: {minBaseVolume: -1}}
         })).rejects.toThrow('Invalid pool guard value for minBaseVolume')
+    })
+
+    test('getPriceData rejects when none of the requested periods has a pool snapshot, and names the reason', async () => {
+        await provider.init({rpcUrls: ['url'], network: 'network', cacheDir})
+        provider.cache.period = 1000
+        provider.cache.hasPoolDataForPeriod = jest.fn(() => false)
+        provider.cache.getSnapshotFailure = jest.fn(() => 'no ledger past the boundary')
+        getPoolContracts.mockResolvedValue({contracts: new Map(), validAssets: new Set()})
+        provider.cache.updateCache = jest.fn().mockResolvedValue()
+        const args = {baseAsset: 'XLM', assets: ['A:G1'], from: 1000, period: 1000, count: 2}
+        await expect(provider.getPriceData(args)).rejects.toThrow('No pool snapshot for the requested periods: no ledger past the boundary')
+        //the snapshots staged since the last call are applied before the periods are looked at
+        expect(provider.cache.updateCache).toHaveBeenCalledTimes(1)
+        expect(provider.cache.getSnapshotFailure).toHaveBeenCalledWith(1000, 3000)
+        expect(getPoolVolumes).not.toHaveBeenCalled()
+        //a period the cache has no reason for
+        provider.cache.getSnapshotFailure = jest.fn(() => null)
+        await expect(provider.getPriceData(args)).rejects.toThrow('No pool snapshot for the requested periods: none was taken')
     })
 
     test('getPriceData counts pools only', async () => {

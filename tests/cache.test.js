@@ -588,7 +588,9 @@ describe('TxCache pool snapshots', () => {
         c.validPairs = new Set(['B|A'])
         await c.__worker(T * 1000)
         expect(takePoolSnapshot).toHaveBeenCalledWith(expect.objectContaining({contracts: ['pool1'], boundary: T, deadline: T * 1000 + 10000, requestDeadline: T * 1000 + 14000}))
-        expect([...c.pendingPoolData.values()]).toEqual([{slot: T - 60, boundary: T, servedLedger: 101, poolData: instances, poolContracts, validPairs: new Set(['B|A'])}])
+        expect([...c.pendingPoolData.values()]).toEqual([{
+            slot: T - 60, boundary: T, servedLedger: 101, poolData: instances, poolContracts, validPairs: new Set(['B|A']), readyAfterMs: expect.any(Number)
+        }])
     })
 
     test('staged snapshots older than the cache keeps are dropped at staging', async () => {
@@ -603,7 +605,10 @@ describe('TxCache pool snapshots', () => {
         await c.__worker(T * 1000)
         expect(c.pendingPoolData.has(staleSlot)).toBe(false)
         expect(c.pendingPoolData.get(T - 60))
-            .toEqual({slot: T - 60, boundary: T, servedLedger: 101, poolData: instances, poolContracts, validPairs: null})
+            .toEqual({
+                slot: T - 60, boundary: T, servedLedger: 101, poolData: instances, poolContracts, validPairs: null,
+                readyAfterMs: expect.any(Number)
+            })
     })
 
     test('the worker stages nothing when the snapshot failed', async () => {
@@ -613,6 +618,44 @@ describe('TxCache pool snapshots', () => {
         await c.__worker(T * 1000)
         expect(c.pendingPoolData.size).toBe(0)
         expect(console.warn).toHaveBeenCalledWith(expect.objectContaining({msg: 'No pool snapshot for period', reason: 'ledger gap', boundary: T}))
+    })
+
+    test('the cache keeps why a period got no snapshot', async () => {
+        const c = stoppedCache()
+        //the pool set is not known before the first getPriceData call
+        await c.__worker(T * 1000)
+        expect(c.getSnapshotFailure(T - 60, T)).toBe('pool set not known yet')
+        clearTimeout(c.__workerTimeout)
+        c.poolContracts = new Map()
+        takePoolSnapshot.mockResolvedValueOnce({failure: 'ledger gap', firstPastBoundary: 103})
+        await c.__worker((T + 60) * 1000)
+        clearTimeout(c.__workerTimeout)
+        expect(c.getSnapshotFailure(T, T + 60)).toBe('ledger gap')
+        takePoolSnapshot.mockRejectedValueOnce(new Error('boom'))
+        await c.__worker((T + 120) * 1000)
+        clearTimeout(c.__workerTimeout)
+        expect(c.getSnapshotFailure(T + 60, T + 120)).toBe('snapshot error')
+        //a period with a snapshot has no reason, and a range gives the reason of its newest period that has one
+        takePoolSnapshot.mockResolvedValueOnce({servedLedger: 101, instances: new Map()})
+        await c.__worker((T + 180) * 1000)
+        expect(c.getSnapshotFailure(T + 120, T + 180)).toBeNull()
+        expect(c.getSnapshotFailure(T - 60, T + 180)).toBe('snapshot error')
+        expect(c.getSnapshotFailure(T - 600, T - 540)).toBeNull()
+    })
+
+    test('the snapshot line says how long after the end of its period the snapshot was ready', async () => {
+        const c = stoppedCache()
+        c.poolContracts = new Map()
+        takePoolSnapshot.mockResolvedValueOnce({servedLedger: 101, instances: new Map()})
+        const now = jest.spyOn(Date, 'now').mockReturnValue(T * 1000 + 2500)
+        try {
+            await c.__worker(T * 1000)
+        } finally {
+            now.mockRestore()
+        }
+        expect(c.pendingPoolData.get(T - 60).readyAfterMs).toBe(2500)
+        c.__processPoolData()
+        expect(console.info).toHaveBeenCalledWith(expect.objectContaining({msg: 'Pool reserves snapshot', timestamp: T - 60, servedLedger: 101, readyAfterMs: 2500}))
     })
 
     test('the worker hands takePoolSnapshot the plain pools the cache knows, the same set on every tick, and the band settings', async () => {

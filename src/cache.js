@@ -67,6 +67,7 @@ class TxCache {
      */
     async __worker(targetTimestamp) {
         const boundary = targetTimestamp / 1000
+        const slot = boundary - this.period
         console.info({msg: 'Start stellar-connector pools instance worker', network: this.network, targetTimestamp})
         try {
             //no pool set yet: there is nothing to read for the period
@@ -75,6 +76,7 @@ class TxCache {
                 const log = this.__noPoolsReported ? console.debug : console.warn
                 this.__noPoolsReported = true
                 log({msg: 'Pool contracts not known yet - no pool snapshot for period', network: this.network, boundary})
+                this.__setSnapshotFailure(slot, 'pool set not known yet')
                 return
             }
             this.__noPoolsReported = false
@@ -97,12 +99,15 @@ class TxCache {
             if (result.failure) {
                 const {failure, ...details} = result
                 console.warn({msg: 'No pool snapshot for period', network: this.network, boundary, reason: failure, ...details})
+                this.__setSnapshotFailure(slot, failure)
                 return
             }
             //the state at the period's last ledger belongs to the period that the boundary closes
-            const slot = boundary - this.period
             const {servedLedger, instances: poolData} = result
-            this.pendingPoolData.set(slot, {slot, boundary, servedLedger, poolData, poolContracts, validPairs})
+            //for the log only: how long after the end of the period the snapshot was ready, by this node's clock
+            const readyAfterMs = Date.now() - targetTimestamp
+            this.pendingPoolData.set(slot, {slot, boundary, servedLedger, poolData, poolContracts, validPairs, readyAfterMs})
+            this.__snapshotFailures.delete(slot)
             //an entry this old would be evicted on its next apply anyway (__evictExpired keeps only `size` slots), so
             //dropping it here unapplied cannot discard anything that could still land in a kept slot
             const oldestKeptSlot = slot - this.size * this.period
@@ -112,6 +117,8 @@ class TxCache {
             }
         } catch (err) {
             console.error({err, msg: 'Error in stellar-connector pools instance', network: this.network})
+            if (!this.__disposed)
+                this.__setSnapshotFailure(slot, 'snapshot error')
         } finally {
             this.__scheduleWorker(targetTimestamp + this.period * 1000)
         }
@@ -179,6 +186,12 @@ class TxCache {
      * @type {Map<number, {slot: number, boundary: number, servedLedger: number|null, poolData: Map<string, {key: string, xdr: string, lastModifiedLedgerSeq: number}>, poolContracts: Map<string, PoolProviderBase>, validPairs: Set<string>}>}
      */
     pendingPoolData = new Map()
+    /**
+     * Why a period got no snapshot, by its slot; kept as long as the cache keeps a slot
+     * @type {Map<number, string>}
+     * @private
+     */
+    __snapshotFailures = new Map()
     /**
      * The promise of the tick currently running, so {@link dispose} can wait for it
      * @type {Promise<void>|null}
@@ -269,6 +282,36 @@ class TxCache {
             }
         }
         return result
+    }
+
+    /**
+     * Note why a period got no snapshot, and forget the periods the cache no longer keeps
+     * @param {number} slot - start of the period
+     * @param {string} reason - why it has no snapshot
+     * @private
+     */
+    __setSnapshotFailure(slot, reason) {
+        this.__snapshotFailures.set(slot, reason)
+        const oldestKeptSlot = slot - this.size * this.period
+        for (const kept of this.__snapshotFailures.keys()) {
+            if (kept < oldestKeptSlot)
+                this.__snapshotFailures.delete(kept)
+        }
+    }
+
+    /**
+     * Why the periods of a range have no snapshot: the reason of the newest period that has one
+     * @param {number} from - period range start
+     * @param {number} to - period range end
+     * @return {string|null} the reason, or null when no period of the range has one
+     */
+    getSnapshotFailure(from, to) {
+        for (let ts = to - this.period; ts >= from; ts -= this.period) {
+            const reason = this.__snapshotFailures.get(ts)
+            if (reason)
+                return reason
+        }
+        return null
     }
 
     /**
@@ -479,7 +522,7 @@ class TxCache {
      * @private
      */
     __processPoolData() {
-        for (const {slot, boundary, servedLedger, poolData, poolContracts, validPairs} of this.pendingPoolData.values()) {
+        for (const {slot, boundary, servedLedger, poolData, poolContracts, validPairs, readyAfterMs} of this.pendingPoolData.values()) {
             const slotPools = new Map()
             const appliedPools = []
             for (const [contractId, instanceData] of poolData) {
@@ -499,7 +542,7 @@ class TxCache {
             slotData.poolData = slotPools
             slotData.validPairs = validPairs || new Set()
             //the reserves this node actually priced with, per period, so an excursion can be reconstructed instead of inferred
-            console.info({msg: 'Pool reserves snapshot', network: this.network, timestamp: slot, boundary, servedLedger, pools: appliedPools})
+            console.info({msg: 'Pool reserves snapshot', network: this.network, timestamp: slot, boundary, servedLedger, readyAfterMs, pools: appliedPools})
         }
         this.pendingPoolData.clear()
         //one warning per token whose marker dropped pools since the last one

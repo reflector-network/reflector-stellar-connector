@@ -191,6 +191,15 @@ class StellarProvider {
         await this.cache.whenIdle()
         //hand the cache the pools to read and apply the pool snapshots taken since the last call
         await this.cache.updateCache(period, count, contracts, validPairs, baseAsset, bandSettings)
+        //with no pool snapshot for any of the periods there is nothing to hand out: the call fails, so the caller sees it
+        const hasSnapshot = Array.from({length: count}, (_, i) => {
+            const ts = from + period * i
+            return !!this.cache.hasPoolDataForPeriod(ts, ts + period)
+        })
+        if (count > 0 && !hasSnapshot.includes(true)) {
+            const reason = this.cache.getSnapshotFailure(from, from + period * count) || 'none was taken'
+            throw new Error(`No pool snapshot for the requested periods: ${reason}`)
+        }
         //load the pool volumes for the base and cross assets
         const volumes = getVolumesData(this.cache, baseAsset, assets, this.network, from, period, count, crossAssets, guards)
         //init result array of [period][asset] = [{volume, quoteVolume, ts}]
@@ -199,7 +208,7 @@ class StellarProvider {
         for (let i = 0; i < count; i++) {
             const ts = from + period * i
             //a period without its pool snapshot has no volume: say so for the period asked for
-            if (!this.cache.hasPoolDataForPeriod(ts, ts + period))
+            if (!hasSnapshot[i])
                 console.warn({msg: 'No pool snapshot for period', network: this.network, from: ts, to: ts + period})
             const summary = []
             for (let j = 0; j < assets.length; j++) {

@@ -158,7 +158,9 @@ function clampTick(tick) {
  * in is counted up to the limit
  * @param {{sqrtPriceX96: bigint, tick: number, spacing: number, liquidity: bigint, nets: Map<number, bigint>, spacings: number, maxPercent: number}} params -
  * pool state; `nets` maps an initialized tick to its liquidityNet, a missing tick has net 0; without `maxPercent` the band has no limit in percent
- * @returns {{amount0: bigint, amount1: bigint, lowerTick: number, upperTick: number, ranges: Array<[number, bigint, bigint, bigint]>}|null} `lowerTick`
+ * @returns {{amount0: bigint, amount1: bigint, counted0: bigint, counted1: bigint, lowerTick: number, upperTick: number, ranges: Array<[number, bigint, bigint, bigint]>}|null}
+ * `amount0` and `amount1`: the tokens the pool offers inside the band; `counted0` and `counted1`: the tokens the pool is counted with, each step
+ * taken with the smallest liquidity met on the way from the price to it, the range of the price included; `lowerTick`
  * and `upperTick`: the edges of the band; `ranges`: [lower tick, liquidity, token0, token1] of each step of the band, from the lowest up, the step at an
  * edge being a part of its tick range when the limit ends the band; null when the active liquidity would become negative
  */
@@ -176,8 +178,11 @@ function bandAmounts({sqrtPriceX96, tick, spacing, liquidity, nets, spacings, ma
     lower = clampTick(lower)
     //token0 on the way up: from the price through the borders a + s, a + 2s … to the upper edge
     let amount0 = 0n
+    let counted0 = 0n
     const up = []
     let L = liquidity
+    //the smallest liquidity met so far on this way: a step is counted with it
+    let thinnest = liquidity
     let cur = sqrtPriceX96
     for (let k = 1; ; k++) {
         const border = a + k * spacing
@@ -186,6 +191,8 @@ function bandAmounts({sqrtPriceX96, tick, spacing, liquidity, nets, spacings, ma
         //the amount functions take a distance without its sign: a step that does not go up offers nothing
         const offered = next > cur ? getAmount0Delta(cur, next, L) : 0n
         amount0 += offered
+        if (next > cur)
+            counted0 += thinnest === L ? offered : getAmount0Delta(cur, next, thinnest)
         up.push([clampTick(a + (k - 1) * spacing), L, offered, 0n])
         if (next > cur)
             cur = next
@@ -195,11 +202,15 @@ function bandAmounts({sqrtPriceX96, tick, spacing, liquidity, nets, spacings, ma
         L += netAt(border)
         if (L < 0n)
             return null
+        if (L < thinnest)
+            thinnest = L
     }
     //token1 on the way down: from the price through the borders a, a - s … to the lower edge
     let amount1 = 0n
+    let counted1 = 0n
     const down = []
     L = liquidity
+    thinnest = liquidity
     cur = sqrtPriceX96
     for (let k = 0; ; k++) {
         const border = a - k * spacing
@@ -207,6 +218,8 @@ function bandAmounts({sqrtPriceX96, tick, spacing, liquidity, nets, spacings, ma
         const next = getSqrtRatioAtTick(end)
         const offered = next < cur ? getAmount1Delta(next, cur, L) : 0n
         amount1 += offered
+        if (next < cur)
+            counted1 += thinnest === L ? offered : getAmount1Delta(next, cur, thinnest)
         down.push([end, L, 0n, offered])
         if (next < cur)
             cur = next
@@ -215,6 +228,8 @@ function bandAmounts({sqrtPriceX96, tick, spacing, liquidity, nets, spacings, ma
         L -= netAt(border)
         if (L < 0n)
             return null
+        if (L < thinnest)
+            thinnest = L
     }
     //the range of the price is the first of both ways, with token0 above the price and token1 below it
     const [active, ...above] = up
@@ -224,6 +239,8 @@ function bandAmounts({sqrtPriceX96, tick, spacing, liquidity, nets, spacings, ma
     return {
         amount0,
         amount1,
+        counted0,
+        counted1,
         lowerTick: lower,
         upperTick: upper,
         ranges: [...below1.reverse(), active, ...above]

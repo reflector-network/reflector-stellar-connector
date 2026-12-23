@@ -260,6 +260,17 @@ describe('AquaPoolProvider on-disk cache', () => {
             }))
         })
 
+        it('logs the tokens the pool is counted with and the tokens it offers', () => {
+            //the tick above the price raises the liquidity, so the pool offers more than it is counted with
+            const rising = {...band, entries: new Map([[keys[1], buildAquaChunkEntry(0, {1: 900000000n})]])}
+            const inBand = bandReserves(AQUA_FIXTURE_POOL, build(), rising, [7, 7])
+            expect(inBand.amounts[0]).toBeLessThan(inBand.offered[0])
+            provider.processPoolInstance(build(), AQUA_FIXTURE_POOL, 'net', new Map(), 123, periodTimestamp, rising)
+            expect(console.debug).toHaveBeenCalledWith(expect.objectContaining({
+                msg: 'Pool data processed', bandAmounts: inBand.amounts.map(String), bandOffered: inBand.offered.map(String)
+            }))
+        })
+
         it('logs the tick the band was read around and the tick entries asked for and found', () => {
             const entries = new Map([[keys[1], buildAquaChunkEntry(0)]])
             provider.processPoolInstance(build(), AQUA_FIXTURE_POOL, 'net', new Map(), 123, periodTimestamp, {...band, bandTick: 5, entries})

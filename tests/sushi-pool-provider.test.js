@@ -135,6 +135,20 @@ describe('SushiPoolProvider', () => {
     })
 
     describe('processPoolInstance', () => {
+        it('logs the tokens the pool is counted with and the tokens it offers', () => {
+            const instance = buildSushiPoolInstance({sqrtPriceX96: getSqrtRatioAtTick(13862) + 777n})
+            //the tick above the price raises the liquidity, so the pool offers more than it is counted with
+            const band = bandFor(13862)
+            const above = band.keys[DEFAULT_BAND_SETTINGS.spacings + DEFAULT_BAND_SETTINGS.margin]
+            band.entries.set(above, buildSushiTickEntry(13870, 900000000000000n))
+            const inBand = bandReserves(FIXTURE_POOL, instance, band, [7, 7])
+            expect(inBand.amounts[0]).toBeLessThan(inBand.offered[0])
+            provider.processPoolInstance(instance, FIXTURE_POOL, NETWORK, new Map(), 123, undefined, band)
+            expect(console.debug).toHaveBeenCalledWith(expect.objectContaining({
+                msg: 'Pool data processed', bandAmounts: inBand.amounts.map(String), bandOffered: inBand.offered.map(String)
+            }))
+        })
+
         it('produces min-corrected volumes of the band amounts from the pool instance', () => {
             const instance = buildSushiPoolInstance({sqrtPriceX96: getSqrtRatioAtTick(13862) + 777n})
             const band = bandFor(13862)

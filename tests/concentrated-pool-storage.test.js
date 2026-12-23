@@ -295,6 +295,33 @@ describe('bandReserves', () => {
         })
     })
 
+    test('the reserves of a pool are its counted tokens, and the result keeps what the pool offers', () => {
+        //a tick entry above the price raises the liquidity there
+        const nets = new Map([[tick + spacing, 900000000n]])
+        const entries = new Map([...nets].map(([t, n]) => [sushiKey(t), buildSushiTickEntry(t, n)]))
+        const band = {keys, bandTick: tick, entries, servedLedger: 1, spacings: 5}
+        const result = bandReserves(FIXTURE_POOL, instance, band, [7, 6])
+        const expected = bandAmounts({...state, nets, spacings: 5})
+        expect(result.amounts).toEqual([expected.counted0, expected.counted1])
+        expect(result.offered).toEqual([expected.amount0, expected.amount1])
+        expect(result.reserves).toEqual([adjustPrecision(expected.counted0, 7), adjustPrecision(expected.counted1, 6)])
+        expect(result.amounts[0]).toBeLessThan(result.offered[0])
+    })
+
+    test('a pool with no liquidity at its price is left out, and its line carries what it offers', () => {
+        const wall = 1000000000n
+        //liquidity only in the range below the one of the price and in the range above it
+        const nets = new Map([[tick - spacing, wall], [tick, -wall], [tick + spacing, wall], [tick + 2 * spacing, -wall]])
+        const entries = new Map([...nets].map(([t, n]) => [sushiKey(t), buildSushiTickEntry(t, n)]))
+        const band = {keys, bandTick: tick, entries, servedLedger: 1, spacings: 5}
+        expect(bandReserves(FIXTURE_POOL, noLiquidity, band, [7, 7])).toBeNull()
+        const offered = bandAmounts({...readConcentratedState(noLiquidity), nets, spacings: 5})
+        expect(offered.amount0 > 0n && offered.amount1 > 0n).toBe(true)
+        expect(debug).toHaveBeenCalledWith(expect.objectContaining({
+            msg: 'Concentrated pool has no liquidity in its band', offered: [offered.amount0.toString(), offered.amount1.toString()]
+        }))
+    })
+
     test('the result names the tick the band was read around and counts its tick entries', () => {
         const entries = new Map([sushiKey(tick + spacing), sushiKey(tick - spacing)].map(key => [key, buildSushiTickEntry(tick, 0n)]))
         const aroundNext = getBandKeys(FIXTURE_POOL, 'sushi', tick + spacing, spacing, DEFAULT_BAND_SETTINGS)

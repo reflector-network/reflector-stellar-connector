@@ -120,11 +120,11 @@ function isBandCovered(contractId, state, band) {
 }
 
 /**
- * Turn the tick entries of a read into the amounts the pool offers within its band
+ * Turn the tick entries of a read into the amounts the pool offers within its band and the amounts it is counted with
  * @param {string} contractId - pool contract id
  * @param {{layout: string, tick: number, spacing: number, liquidity: bigint, sqrtPriceX96: bigint}} state - pool state of the same read
  * @param {{keys: string[], entries: Map<string, string>, spacings: number, maxPercent: number}} band - requested keys, the answered entries (LedgerEntryData XDR by key), band width in tick spacings and its limit in percent
- * @returns {{status: 'ok', amount0: bigint, amount1: bigint, lowerTick: number, upperTick: number, ranges: Array<[number, bigint, bigint, bigint]>}|{status: 'uncovered'}|{status: 'inconsistent'}}
+ * @returns {{status: 'ok', amount0: bigint, amount1: bigint, counted0: bigint, counted1: bigint, lowerTick: number, upperTick: number, ranges: Array<[number, bigint, bigint, bigint]>}|{status: 'uncovered'}|{status: 'inconsistent'}}
  * `inconsistent`: the price is not inside its tick, a tick entry cannot be read, or the liquidity would turn negative
  */
 function computeBand(contractId, state, band) {
@@ -177,12 +177,12 @@ function computeBand(contractId, state, band) {
 }
 
 /**
- * Reserves a concentrated pool offers within its band, restated at the target precision
+ * Reserves a concentrated pool is counted with within its band, restated at the target precision
  * @param {string} contractId - pool contract id
  * @param {string} instanceXdr - contract instance entry in base64 XDR
  * @param {object} [band] - {keys, bandTick, entries, servedLedger, spacings, maxPercent}: the band read of the same ledger, if any
  * @param {number[]} digits - decimals of token0 and token1
- * @returns {object|null} {reserves, tick, spacing, activeLiquidity, lowerTick, upperTick, amounts, bandTick, tickEntries, ranges}, where `tickEntries` is {requested, found} and `ranges`, for the log, is [lower tick, liquidity, token0, token1] of each tick range, the last three as decimal strings; null when the pool is not concentrated, the band is not covered or not consistent, or a side of it is empty
+ * @returns {object|null} {reserves, tick, spacing, activeLiquidity, lowerTick, upperTick, amounts, offered, bandTick, tickEntries, ranges}, where `amounts` are the tokens the pool is counted with (`reserves` are made from them), `offered` the tokens it offers, `tickEntries` is {requested, found} and `ranges`, for the log, is [lower tick, liquidity, token0, token1] of each tick range, the last three as decimal strings; null when the pool is not concentrated, the band is not covered or not consistent, or a counted side of it is empty
  */
 function bandReserves(contractId, instanceXdr, band, digits) {
     const state = readConcentratedState(instanceXdr)
@@ -202,10 +202,15 @@ function bandReserves(contractId, instanceXdr, band, digits) {
         console.warn({msg: 'Concentrated pool left out: tick data not consistent', poolId: contractId, tick: state.tick, bandTick, tickEntries})
         return null
     }
-    const amounts = [result.amount0, result.amount1]
+    //the tokens the pool is counted with follow the liquidity at its price; the tokens it offers are kept beside them
+    const amounts = [result.counted0, result.counted1]
+    const offered = [result.amount0, result.amount1]
     const ranges = result.ranges.map(([lowerTick, ...values]) => [lowerTick, ...values.map(String)])
     if (amounts.some(a => a === 0n)) {
-        console.debug({msg: 'Concentrated pool has no liquidity in its band', poolId: contractId, tick: state.tick, bandTick, tickEntries, amounts: amounts.map(String), ranges})
+        console.debug({
+            msg: 'Concentrated pool has no liquidity in its band', poolId: contractId, tick: state.tick, bandTick, tickEntries,
+            amounts: amounts.map(String), offered: offered.map(String), ranges
+        })
         return null
     }
     return {
@@ -216,6 +221,7 @@ function bandReserves(contractId, instanceXdr, band, digits) {
         lowerTick: result.lowerTick,
         upperTick: result.upperTick,
         amounts,
+        offered,
         bandTick,
         tickEntries,
         ranges

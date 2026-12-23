@@ -229,7 +229,8 @@ describe('RpcConnector.loadPoolSnapshot read through the band', () => {
         const read = result.instances.get(FIXTURE_POOL)
         const reserves = bandReserves(FIXTURE_POOL, read.xdr, read.band, [7, 7])
         const expected = bandAmounts({...state, nets, spacings: 5})
-        expect(reserves.amounts).toEqual([expected.amount0, expected.amount1])
+        expect(reserves.amounts).toEqual([expected.counted0, expected.counted1])
+        expect(reserves.offered).toEqual([expected.amount0, expected.amount1])
         //the nets were used: without them the amounts differ
         expect(expected.amount0).not.toBe(bandAmounts({...state, nets: new Map(), spacings: 5}).amount0)
     })

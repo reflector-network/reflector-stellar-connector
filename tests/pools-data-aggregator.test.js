@@ -114,3 +114,81 @@ describe('PoolsDataAggregator', () => {
         expect(aggregator.volumes[0].volume).toBe(0n)
     })
 })
+
+describe('PoolsDataAggregator on a cross path', () => {
+    const USDC = 'USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN'
+    const USDC_TOKEN = encodeAssetContractId(USDC, NETWORK)
+    //whole units with up to 7 decimals, at the connector's 14 decimals
+    const u = n => BigInt(Math.round(n * 1e7)) * 10n ** 7n
+    const crossPath = (guards = resolvePoolGuards()) => new PoolsDataAggregator(BASE, [USDC, ASSET], NETWORK, 60, guards, USDC)
+    const rate = {poolId: 'rate', tokens: [BASE_TOKEN, USDC_TOKEN], reserves: [u(80000), u(10000)]} //8 XLM for 1 USDC
+
+    beforeEach(() => jest.clearAllMocks())
+
+    test('the floor is 1,000 units of the base asset at the rate of the period', () => {
+        const aggregator = crossPath()
+        aggregator.processTokenReserves([
+            rate,
+            {poolId: 'at', tokens: [BASE_TOKEN, ASSET_TOKEN], reserves: [u(8000), u(500000)]},
+            {poolId: 'under', tokens: [ASSET_TOKEN, BASE_TOKEN], reserves: [u(500000), u(7999.9999999)]}
+        ])
+        const [usdc, asset] = aggregator.volumes
+        expect([usdc.volume, usdc.quoteVolume]).toEqual([u(80000), u(10000)])
+        expect([asset.volume, asset.quoteVolume]).toEqual([u(8000), u(500000)])
+    })
+
+    test('a pool of the cross asset against the base asset is measured on the side of the base asset, in either token order', () => {
+        const aggregator = crossPath()
+        aggregator.processTokenReserves([
+            {poolId: 'small', tokens: [BASE_TOKEN, USDC_TOKEN], reserves: [u(900000), u(999.9999999)]},
+            {poolId: 'small reversed', tokens: [USDC_TOKEN, BASE_TOKEN], reserves: [u(999.9999999), u(900000)]},
+            {poolId: 'big', tokens: [BASE_TOKEN, USDC_TOKEN], reserves: [u(8000), u(1000)]},
+            {poolId: 'big reversed', tokens: [USDC_TOKEN, BASE_TOKEN], reserves: [u(1000), u(8000)]}
+        ])
+        const [usdc] = aggregator.volumes
+        expect([usdc.volume, usdc.quoteVolume]).toEqual([u(16000), u(2000)])
+    })
+
+    test('the rate of the floor comes from the pools of the base asset that are counted', () => {
+        const aggregator = crossPath()
+        aggregator.processTokenReserves([
+            rate,
+            //it passes the floor on its USDC side, but its XLM side is too small for the sum of the asset
+            {poolId: 'dust', tokens: [BASE_TOKEN, USDC_TOKEN], reserves: [500000000n, u(1000)]},
+            {poolId: 'near', tokens: [BASE_TOKEN, ASSET_TOKEN], reserves: [u(7300), u(500000)]}
+        ])
+        const [usdc, asset] = aggregator.volumes
+        expect([usdc.volume, usdc.quoteVolume]).toEqual([u(80000), u(10000)])
+        //the floor is 8,000 XLM, the rate of the counted pool: 7,300 XLM are under it
+        expect(asset.volume).toBe(0n)
+    })
+
+    test('with no pool of the cross asset against the base asset above the floor, nothing counts on the path', () => {
+        const aggregator = crossPath()
+        aggregator.processTokenReserves([
+            {poolId: 'small', tokens: [BASE_TOKEN, USDC_TOKEN], reserves: [u(900000), u(999)]},
+            {poolId: 'deep', tokens: [BASE_TOKEN, ASSET_TOKEN], reserves: [u(5000000), u(900000000)]}
+        ])
+        expect(aggregator.volumes.map(v => v.volume)).toEqual([0n, 0n])
+        expect(console.info).toHaveBeenCalledWith(expect.objectContaining({
+            msg: 'Pool volumes applied', asset: ASSET, accepted: '', rejected: [{poolId: 'deep', reason: 'no rate for the liquidity floor'}]
+        }))
+    })
+
+    test('a floor set by the caller is converted too', () => {
+        const aggregator = crossPath(resolvePoolGuards({minBaseVolume: 100}))
+        aggregator.processTokenReserves([
+            rate,
+            {poolId: 'at', tokens: [BASE_TOKEN, ASSET_TOKEN], reserves: [u(800), u(50000)]},
+            {poolId: 'under', tokens: [BASE_TOKEN, ASSET_TOKEN], reserves: [u(799.9999999), u(50000)]}
+        ])
+        expect(aggregator.volumes[1].volume).toBe(u(800))
+    })
+
+    test('the line of an asset names the floor it was measured with', () => {
+        const aggregator = crossPath()
+        aggregator.processTokenReserves([rate, {poolId: 'at', tokens: [BASE_TOKEN, ASSET_TOKEN], reserves: [u(8000), u(500000)]}])
+        expect(console.debug).toHaveBeenCalledWith(expect.objectContaining({msg: 'Pool volumes applied', asset: USDC, floor: u(1000).toString(), floorSide: 'quote'}))
+        expect(console.debug).toHaveBeenCalledWith(expect.objectContaining({msg: 'Pool volumes applied', asset: ASSET, floor: u(8000).toString(), floorSide: 'base'}))
+    })
+})

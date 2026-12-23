@@ -67,14 +67,15 @@ function resolvePoolSources(sources) {
  * @param {number} period - period in seconds for aggregation
  * @param {number} limit - Number of periods to aggregate
  * @param {{minBaseVolume: number}} guards - resolved pool guards
+ * @param {string} [floorAsset] - on a cross path: the asset of the list that the floor is given in, the base asset of the call
  * @return {Array<AssetVolumesAccumulator[]>} - Aggregated pools data for each period
  */
-function getPoolVolumes(cache, baseAsset, assets, network, from, period, limit, guards) {
+function getPoolVolumes(cache, baseAsset, assets, network, from, period, limit, guards, floorAsset) {
     //prepare results
     const results = []
     for (let i = 0; i < limit; i++) {
         const periodFrom = from + period * i
-        const poolsDataAggregator = new PoolsDataAggregator(baseAsset, assets, network, periodFrom, guards)
+        const poolsDataAggregator = new PoolsDataAggregator(baseAsset, assets, network, periodFrom, guards, floorAsset)
         //retrieve pools data for current period
         const poolsForPeriod = cache.getPoolVolumesForPeriod(periodFrom, periodFrom + period)
         //accumulate pools data

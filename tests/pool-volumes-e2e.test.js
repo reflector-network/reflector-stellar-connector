@@ -64,6 +64,16 @@ describe('getPoolVolumes guard wiring', () => {
         expect(same[0].quoteVolume).toBe(period[0].quoteVolume)
     })
 
+    test('on a cross path the floor asset decides what the floor is', () => {
+        const XLM_TOKEN = encodeAssetContractId('XLM', NETWORK)
+        //8 XLM for 1 USDC, so the floor of 1,000 USDC is 8,000 XLM
+        const rate = {poolId: 'rate', tokens: [XLM_TOKEN, BASE_TOKEN], reserves: [80000n * unit, 10000n * unit]}
+        const aqua = xlm => ({poolId: 'aqua', tokens: [XLM_TOKEN, ASSET_TOKEN], reserves: [BigInt(xlm) * unit, 300000n * unit]})
+        const volumeOf = pools => getPoolVolumes(createCache(pools), 'XLM', [BASE, ASSET], NETWORK, FROM, 60, 1, resolvePoolGuards(), BASE)[0][1].volume
+        expect(volumeOf([rate, aqua(5000)])).toBe(0n)
+        expect(volumeOf([rate, aqua(8000)])).toBe(8000n * unit)
+    })
+
     test('a higher floor from the caller drops a pool the default would count', () => {
         //the shallow pool is deliberately deeper on the quote side than the raised floor (6 000 quote against a
         //floor of 3 000) and shallower on the base side (1 200), so the raised floor drops it only because the floor

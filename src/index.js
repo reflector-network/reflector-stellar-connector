@@ -64,7 +64,9 @@ function getVolumesData(cache, baseAsset, assets, network, from, period, count, 
             from,
             period,
             count,
-            guards
+            guards,
+            //the floor of this path is an amount of the base asset
+            baseAsset
         )
         const normalized = normalizeCrossVolumes([crossAssetPoolsData], count, assets.length, crossAsset)
         volumesData.push(...normalized)

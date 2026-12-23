@@ -77,6 +77,23 @@ describe('applyPoolGuards', () => {
         expect(rejected).toEqual([{poolId: 'tiny', reason: 'below the liquidity floor'}])
     })
 
+    test('a floor given by the caller replaces the one of the guards', () => {
+        const at = candidate('at', 8000, 500000)
+        const under = {...candidate('under', 8000, 500000), baseVolume: 8000n * unit - 1n}
+        const {accepted, rejected} = applyPoolGuards([at, under], guards, {floor: 8000n * unit})
+        expect(accepted.map(p => p.poolId)).toEqual(['at'])
+        expect(rejected).toEqual([{poolId: 'under', reason: 'below the liquidity floor'}])
+    })
+
+    test('the quote side is measured when the caller asks for it', () => {
+        //the floor of these guards is 100
+        const thinBase = candidate('thin base', 5, 100)
+        const thinQuote = candidate('thin quote', 1000000, 99)
+        const {accepted, rejected} = applyPoolGuards([thinBase, thinQuote], guards, {side: 'quote'})
+        expect(accepted.map(p => p.poolId)).toEqual(['thin base'])
+        expect(rejected).toEqual([{poolId: 'thin quote', reason: 'below the liquidity floor'}])
+    })
+
     test('the floor is strict: a pool holding exactly minBaseVolume counts, one raw unit less does not', () => {
         //the single bit this guard decides, and the only guard left deciding anything. The comparison is `<`, so a
         //pool holding exactly the floor is on the counting side of it and a pool one raw unit short is not. Both
